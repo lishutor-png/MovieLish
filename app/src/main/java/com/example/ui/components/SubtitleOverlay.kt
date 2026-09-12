@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.SubtitleBackgroundStyle
+import com.example.data.model.SubtitleFontFamily
 import com.example.data.model.SubtitleStyleConfig
 import com.example.data.model.SubtitleVerticalPosition
 
@@ -88,11 +89,20 @@ fun SubtitleOverlay(
                         }
                     )
             ) {
+                val chosenFontFamily = when (config.fontFamily) {
+                    SubtitleFontFamily.MONOSPACE -> androidx.compose.ui.text.font.FontFamily.Monospace
+                    SubtitleFontFamily.SERIF -> androidx.compose.ui.text.font.FontFamily.Serif
+                    SubtitleFontFamily.SANS_SERIF -> androidx.compose.ui.text.font.FontFamily.SansSerif
+                    SubtitleFontFamily.CURSIVE -> androidx.compose.ui.text.font.FontFamily.Cursive
+                    SubtitleFontFamily.DEFAULT -> androidx.compose.ui.text.font.FontFamily.Default
+                }
+
                 Text(
                     text = text ?: "",
                     color = Color(config.textColorHex),
                     fontSize = config.fontSizeSp.sp,
                     fontWeight = FontWeight.SemiBold,
+                    fontFamily = chosenFontFamily,
                     textAlign = TextAlign.Center,
                     style = TextStyle(
                         shadow = if (config.backgroundStyle == SubtitleBackgroundStyle.SHADOW_OUTLINE ||

@@ -24,6 +24,14 @@ enum class SubtitleBackgroundStyle {
     NONE
 }
 
+enum class SubtitleFontFamily {
+    DEFAULT,
+    SANS_SERIF,
+    SERIF,
+    MONOSPACE,
+    CURSIVE
+}
+
 data class SubtitleCue(
     val startTimeMs: Long,
     val endTimeMs: Long,
@@ -36,7 +44,9 @@ data class SubtitleStyleConfig(
     val fontSizeSp: Int = 18,
     val textColorHex: Long = 0xFFFFFFFF,
     val backgroundStyle: SubtitleBackgroundStyle = SubtitleBackgroundStyle.TRANSLUCENT_BLACK,
-    val timingOffsetMs: Long = 0L // +/- audio sync offset
+    val timingOffsetMs: Long = 0L, // +/- audio sync offset
+    val fontFamily: SubtitleFontFamily = SubtitleFontFamily.DEFAULT,
+    val isCustomForVideo: Boolean = false
 )
 
 data class SubtitleTrack(

@@ -175,6 +175,9 @@ fun MoviLishApp(viewModel: MainViewModel) {
             onUpdateSubtitleConfig = { newConfig ->
                 viewModel.updateSubtitleConfig(newConfig)
             },
+            onResetSubtitleConfig = {
+                viewModel.resetVideoSubtitleConfig()
+            },
             onPickExternalSubtitle = {
                 subtitlePickerLauncher.launch(arrayOf("*/*", "text/plain", "application/x-subrip"))
             },

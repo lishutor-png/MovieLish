@@ -48,6 +48,8 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
@@ -64,6 +66,7 @@ import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -97,14 +100,20 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.example.data.local.entity.MediaItemEntity
+import com.example.data.model.AudioSettingsState
+import com.example.data.model.AudioTrackItem
+import com.example.data.model.SimpleEqualizerPreset
 import com.example.data.model.SubtitleCue
 import com.example.data.model.SubtitleStyleConfig
 import com.example.data.model.SubtitleTrack
+import com.example.ui.components.AudioOnlyOverlay
+import com.example.ui.components.AudioSettingsSheet
 import com.example.ui.components.GestureHudOverlay
 import com.example.ui.components.SleepTimerSheet
 import com.example.ui.components.SubtitleOverlay
 import com.example.ui.components.SubtitleSettingsSheet
 import com.example.ui.components.formatTime
+import com.example.player.PlayerAudioEffects
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -112,6 +121,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MoviLishPlayerView(
     media: MediaItemEntity,
@@ -120,6 +130,7 @@ fun MoviLishPlayerView(
     subtitleStyleConfig: SubtitleStyleConfig,
     onSavePosition: (positionMs: Long, durationMs: Long, isCompleted: Boolean) -> Unit,
     onUpdateSubtitleConfig: (SubtitleStyleConfig) -> Unit,
+    onResetSubtitleConfig: (() -> Unit)? = null,
     onPickExternalSubtitle: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -139,6 +150,16 @@ fun MoviLishPlayerView(
     var videoWidth by remember { mutableIntStateOf(0) }
     var videoHeight by remember { mutableIntStateOf(0) }
     var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
+
+    // Audio Effects & Advanced Controls
+    val audioEffects = remember { PlayerAudioEffects() }
+    var showAudioSheet by remember { mutableStateOf(false) }
+    var availableAudioTracks by remember { mutableStateOf<List<AudioTrackItem>>(emptyList()) }
+    var selectedAudioTrackIndex by remember { mutableStateOf<Int?>(null) }
+    val initialVolPercent = remember {
+        ((audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume) * 100).toInt().coerceIn(0, 100)
+    }
+    var audioState by remember { mutableStateOf(AudioSettingsState(volumePercent = initialVolPercent)) }
 
     // Audio Mute State
     var isMuted by remember { mutableStateOf(false) }
@@ -298,6 +319,56 @@ fun MoviLishPlayerView(
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            audioEffects.release()
+        }
+    }
+
+    fun updateAudioSettings(newState: AudioSettingsState) {
+        if (newState.volumePercent != audioState.volumePercent) {
+            val targetVol = ((newState.volumePercent.toFloat() / 100f) * maxVolume).toInt().coerceIn(0, maxVolume)
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
+        }
+        if (newState.volumeBoostPercent != audioState.volumeBoostPercent) {
+            audioEffects.setVolumeBoost(newState.volumeBoostPercent)
+            gestureHudState = PlayerGestureHudState(
+                gestureType = GestureType.AUDIO_EFFECT,
+                message = if (newState.volumeBoostPercent > 0) "Volume Boost: +${newState.volumeBoostPercent}%" else "Boost Mati",
+                isVisible = true
+            )
+        }
+        if (newState.bassBoostPercent != audioState.bassBoostPercent) {
+            audioEffects.setBassBoost(newState.bassBoostPercent)
+        }
+        if (newState.equalizerPreset != audioState.equalizerPreset) {
+            audioEffects.setPreset(newState.equalizerPreset)
+            gestureHudState = PlayerGestureHudState(
+                gestureType = GestureType.AUDIO_EFFECT,
+                message = "EQ: ${newState.equalizerPreset.displayName}",
+                isVisible = true
+            )
+        }
+        if (newState.audioDelayMs != audioState.audioDelayMs) {
+            val delta = newState.audioDelayMs - audioState.audioDelayMs
+            mediaPlayer?.let { player ->
+                val target = (player.currentPosition - delta).toInt().coerceAtLeast(0)
+                player.seekTo(target)
+            }
+        }
+        audioState = newState
+    }
+
+    fun selectAudioTrack(trackIndex: Int) {
+        try {
+            mediaPlayer?.selectTrack(trackIndex)
+            selectedAudioTrackIndex = trackIndex
+            availableAudioTracks = availableAudioTracks.map { it.copy(isSelected = it.index == trackIndex) }
+            gestureHudState = PlayerGestureHudState(
+                gestureType = GestureType.AUDIO_TRACK,
+                message = "Trek Audio Diubah",
+                isVisible = true
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
     }
 
@@ -473,6 +544,32 @@ fun MoviLishPlayerView(
                                     if (initialPositionMs in 1000 until totalDurationMs - 5000L) {
                                         mp.seekTo(initialPositionMs.toInt())
                                     }
+
+                                    // Initialize Audio Processing (Volume Boost > 100%, EQ, Bass Boost)
+                                    try {
+                                        audioEffects.attachToSession(mp.audioSessionId)
+                                        audioEffects.setVolumeBoost(audioState.volumeBoostPercent)
+                                        audioEffects.setBassBoost(audioState.bassBoostPercent)
+                                        audioEffects.setPreset(audioState.equalizerPreset)
+                                    } catch (e: Exception) {
+                                        e.printStackTrace()
+                                    }
+
+                                    // Detect Available Audio Tracks
+                                    try {
+                                        val tracks = mutableListOf<AudioTrackItem>()
+                                        mp.trackInfo?.forEachIndexed { index, info ->
+                                            if (info.trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) {
+                                                val lang = if (!info.language.isNullOrBlank() && info.language != "und") info.language else "Audio #${tracks.size + 1}"
+                                                tracks.add(AudioTrackItem(index, "Track ${tracks.size + 1}", lang, isSelected = tracks.isEmpty()))
+                                            }
+                                        }
+                                        availableAudioTracks = tracks
+                                        selectedAudioTrackIndex = tracks.firstOrNull()?.index
+                                    } catch (e: Exception) {
+                                        e.printStackTrace()
+                                    }
+
                                     mp.start()
                                     isPlaying = true
                                 }
@@ -502,6 +599,7 @@ fun MoviLishPlayerView(
                             }
                         }
                         override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
+                            audioEffects.release()
                             mediaPlayer?.let { player ->
                                 val pos = player.currentPosition.toLong()
                                 val dur = player.duration.toLong().coerceAtLeast(1L)
@@ -522,10 +620,43 @@ fun MoviLishPlayerView(
         }
 
         // Subtitle Overlay (renders on top of video, below HUD/controls)
-        SubtitleOverlay(
-            text = currentSubtitleText,
-            config = subtitleStyleConfig
-        )
+        if (!audioState.isAudioOnlyMode) {
+            SubtitleOverlay(
+                text = currentSubtitleText,
+                config = subtitleStyleConfig
+            )
+        }
+
+        // Audio-Only Mode Fullscreen View
+        if (audioState.isAudioOnlyMode) {
+            AudioOnlyOverlay(
+                videoTitle = media.title,
+                isPlaying = isPlaying,
+                currentTimeStr = formatTime(currentPositionMs),
+                totalDurationStr = formatTime(totalDurationMs),
+                onPlayPauseToggle = {
+                    mediaPlayer?.let { player ->
+                        if (player.isPlaying) {
+                            player.pause()
+                            isPlaying = false
+                        } else {
+                            player.start()
+                            isPlaying = true
+                        }
+                    }
+                },
+                onSeekDelta = { deltaMs ->
+                    mediaPlayer?.let { player ->
+                        val target = (player.currentPosition + deltaMs).coerceIn(0, totalDurationMs).toInt()
+                        player.seekTo(target)
+                        currentPositionMs = target.toLong()
+                    }
+                },
+                onExitAudioOnlyMode = {
+                    audioState = audioState.copy(isAudioOnlyMode = false)
+                }
+            )
+        }
 
         // Unified High-Responsiveness Gesture Touch Handler Layer
         Box(
@@ -881,6 +1012,18 @@ fun MoviLishPlayerView(
                         )
                     }
 
+                    // Complete Audio Controls Button (Boost > 100%, EQ, Tracks, Delay, Audio-Only)
+                    IconButton(
+                        onClick = { showAudioSheet = true },
+                        modifier = Modifier.testTag("btn_audio_settings")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.GraphicEq,
+                            contentDescription = "Pengaturan Audio Lengkap",
+                            tint = if (audioState.volumeBoostPercent > 0 || audioState.bassBoostPercent > 0 || audioState.isAudioOnlyMode) Color(0xFF38BDF8) else Color.White
+                        )
+                    }
+
                     // Screen Orientation Toggle Button (Landscape / Portrait / Auto)
                     IconButton(
                         onClick = { toggleOrientation() },
@@ -1139,7 +1282,7 @@ fun MoviLishPlayerView(
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 6.dp)
                 ) {
-                    // Timeline Slider
+                    // Timeline Slider (Thinner, no vertical 'I' line, color transition only)
                     Slider(
                         value = currentPositionMs.toFloat().coerceIn(0f, totalDurationMs.toFloat().coerceAtLeast(1f)),
                         onValueChange = { newPos ->
@@ -1149,13 +1292,20 @@ fun MoviLishPlayerView(
                             mediaPlayer?.seekTo(currentPositionMs.toInt())
                         },
                         valueRange = 0f..totalDurationMs.toFloat().coerceAtLeast(1f),
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFF38BDF8),
-                            activeTrackColor = Color(0xFF0284C7),
-                            inactiveTrackColor = Color(0x4DFFFFFF)
-                        ),
+                        thumb = {},
+                        track = { sliderState ->
+                            SliderDefaults.Track(
+                                sliderState = sliderState,
+                                modifier = Modifier.height(3.dp),
+                                colors = SliderDefaults.colors(
+                                    activeTrackColor = Color(0xFF38BDF8),
+                                    inactiveTrackColor = Color(0x33FFFFFF)
+                                )
+                            )
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(32.dp)
                             .testTag("player_progress_slider")
                     )
 
@@ -1259,6 +1409,35 @@ fun MoviLishPlayerView(
                                     }
                                 }
                             }
+
+                            // Audio Effect Pill (if boost > 0 or EQ != NORMAL or delay != 0)
+                            if (audioState.volumeBoostPercent > 0 || audioState.bassBoostPercent > 0 || audioState.equalizerPreset != SimpleEqualizerPreset.NORMAL || audioState.audioDelayMs != 0L) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0x3338BDF8))
+                                        .border(1.dp, Color(0x6638BDF8), RoundedCornerShape(6.dp))
+                                        .clickable { showAudioSheet = true }
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        .testTag("pill_audio_effect")
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Default.GraphicEq,
+                                            contentDescription = null,
+                                            tint = Color(0xFF38BDF8),
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = if (audioState.volumeBoostPercent > 0) "+${audioState.volumeBoostPercent}% BOOST" else "AUDIO FX",
+                                            color = Color(0xFF38BDF8),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1275,11 +1454,33 @@ fun MoviLishPlayerView(
                     selectedSubtitleTrackId = trackId
                 },
                 onUpdateConfig = onUpdateSubtitleConfig,
+                onResetToGlobal = {
+                    onResetSubtitleConfig?.invoke()
+                },
                 onPickExternalFile = {
                     onPickExternalSubtitle()
                     showSubtitleSheet = false
                 },
                 onDismiss = { showSubtitleSheet = false }
+            )
+        }
+
+        // Complete Audio Settings Bottom Sheet
+        if (showAudioSheet) {
+            AudioSettingsSheet(
+                audioState = audioState,
+                availableAudioTracks = availableAudioTracks,
+                selectedAudioTrackIndex = selectedAudioTrackIndex,
+                onUpdateAudioState = { newState ->
+                    updateAudioSettings(newState)
+                },
+                onSelectAudioTrack = { trackIndex ->
+                    selectAudioTrack(trackIndex)
+                },
+                onToggleAudioOnlyMode = { enabled ->
+                    audioState = audioState.copy(isAudioOnlyMode = enabled)
+                },
+                onDismiss = { showAudioSheet = false }
             )
         }
 

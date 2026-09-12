@@ -19,10 +19,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FormatColorText
 import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,22 +41,22 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.SubtitleBackgroundStyle
+import com.example.data.model.SubtitleFontFamily
 import com.example.data.model.SubtitleStyleConfig
 import com.example.data.model.SubtitleTrack
 import com.example.data.model.SubtitleVerticalPosition
@@ -65,6 +69,7 @@ fun SubtitleSettingsSheet(
     config: SubtitleStyleConfig,
     onSelectTrack: (String?) -> Unit,
     onUpdateConfig: (SubtitleStyleConfig) -> Unit,
+    onResetToGlobal: () -> Unit,
     onPickExternalFile: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -104,12 +109,106 @@ fun SubtitleSettingsSheet(
                         color = Color.White
                     )
                 }
-                IconButton(onClick = onDismiss) {
+                IconButton(onClick = onDismiss, modifier = Modifier.testTag("btn_close_subtitle_sheet")) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Tutup",
                         tint = Color(0xFF94A3B8)
                     )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Per-Video Settings Card
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (config.isCustomForVideo) Color(0x330284C7) else Color(0xFF1E293B)
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .background(Color(0x3338BDF8), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Bookmark,
+                                    contentDescription = null,
+                                    tint = Color(0xFF38BDF8),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Simpan Khusus Video Ini",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = if (config.isCustomForVideo) "Pengaturan subtitle tersimpan khusus untuk video ini" else "Mengikuti gaya subtitle global",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF94A3B8)
+                                )
+                            }
+                        }
+
+                        Switch(
+                            checked = config.isCustomForVideo,
+                            onCheckedChange = { isCustom ->
+                                onUpdateConfig(config.copy(isCustomForVideo = isCustom))
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = Color(0xFF0284C7),
+                                uncheckedThumbColor = Color(0xFF94A3B8),
+                                uncheckedTrackColor = Color(0xFF334155)
+                            ),
+                            modifier = Modifier.testTag("switch_per_video_subtitle")
+                        )
+                    }
+
+                    if (config.isCustomForVideo) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Button(
+                                onClick = onResetToGlobal,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.testTag("btn_reset_subtitle_to_global")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.RestartAlt,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = Color(0xFF38BDF8)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Kembalikan ke Global",
+                                    fontSize = 12.sp,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -210,12 +309,52 @@ fun SubtitleSettingsSheet(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Subtitle Position
+            // 1. Jenis Font Subtitle (Font Family)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.TextFields, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Jenis Font Subtitle",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFE2E8F0)
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val fonts = listOf(
+                    SubtitleFontFamily.DEFAULT to "Default",
+                    SubtitleFontFamily.SANS_SERIF to "Sans",
+                    SubtitleFontFamily.SERIF to "Serif",
+                    SubtitleFontFamily.MONOSPACE to "Mono",
+                    SubtitleFontFamily.CURSIVE to "Cursive"
+                )
+                fonts.forEach { (family, label) ->
+                    FilterChip(
+                        selected = config.fontFamily == family,
+                        onClick = { onUpdateConfig(config.copy(fontFamily = family)) },
+                        label = { Text(label, fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF0284C7),
+                            selectedLabelColor = Color.White,
+                            containerColor = Color(0xFF1E293B),
+                            labelColor = Color(0xFF94A3B8)
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // 2. Subtitle Position
             Text(
                 text = "Posisi Vertikal Subtitle",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF94A3B8)
+                color = Color(0xFFE2E8F0)
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
@@ -274,7 +413,7 @@ fun SubtitleSettingsSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Subtitle Size
+            // 3. Subtitle Size
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -304,11 +443,11 @@ fun SubtitleSettingsSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Subtitle Text Color
+            // 4. Subtitle Text Color
             Text(
                 text = "Warna Teks Subtitle",
                 fontSize = 13.sp,
-                color = Color(0xFF94A3B8)
+                color = Color(0xFFE2E8F0)
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
@@ -319,9 +458,11 @@ fun SubtitleSettingsSheet(
                     0xFFFFFFFF to "Putih",
                     0xFFFACC15 to "Kuning",
                     0xFF38BDF8 to "Sian",
-                    0xFF4ADE80 to "Hijau"
+                    0xFF4ADE80 to "Hijau",
+                    0xFFF43F5E to "Merah Muda",
+                    0xFFFB923C to "Oranye"
                 )
-                colors.forEach { (hex, name) ->
+                colors.forEach { (hex, _) ->
                     val isSelected = config.textColorHex == hex
                     Box(
                         modifier = Modifier
@@ -340,11 +481,11 @@ fun SubtitleSettingsSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Background Style
+            // 5. Background Style
             Text(
                 text = "Latar Belakang Subtitle",
                 fontSize = 13.sp,
-                color = Color(0xFF94A3B8)
+                color = Color(0xFFE2E8F0)
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
@@ -374,7 +515,7 @@ fun SubtitleSettingsSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Subtitle Audio Sync Delay
+            // 6. Subtitle Audio Sync Delay
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -384,9 +525,9 @@ fun SubtitleSettingsSheet(
                     Icon(Icons.Default.Timer, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Sinkronisasi Waktu (Offset Audio)",
+                        text = "Sinkronisasi Waktu Subtitle",
                         fontSize = 13.sp,
-                        color = Color(0xFF94A3B8)
+                        color = Color(0xFFE2E8F0)
                     )
                 }
                 val sec = config.timingOffsetMs / 1000f

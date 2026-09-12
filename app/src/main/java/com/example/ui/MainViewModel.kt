@@ -245,6 +245,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
+            val customConfig = repository.getVideoSubtitleConfig(media.id)
+            if (customConfig != null) {
+                _subtitleConfig.value = customConfig.copy(isCustomForVideo = true)
+            } else {
+                _subtitleConfig.value = _subtitleConfig.value.copy(isCustomForVideo = false)
+            }
+
             _activeSubtitleTracks.value = tracks
         }
     }
@@ -295,8 +302,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateSubtitleConfig(config: SubtitleStyleConfig) {
-        _subtitleConfig.value = config
+    fun updateSubtitleConfig(config: SubtitleStyleConfig, saveForCurrentVideo: Boolean = config.isCustomForVideo) {
+        val updated = config.copy(isCustomForVideo = saveForCurrentVideo)
+        _subtitleConfig.value = updated
+        val media = _activePlayingMedia.value
+        if (media != null) {
+            viewModelScope.launch {
+                if (saveForCurrentVideo) {
+                    repository.saveVideoSubtitleConfig(media.id, updated)
+                } else {
+                    repository.resetVideoSubtitleConfig(media.id)
+                }
+            }
+        }
+    }
+
+    fun resetVideoSubtitleConfig() {
+        val media = _activePlayingMedia.value ?: return
+        viewModelScope.launch {
+            repository.resetVideoSubtitleConfig(media.id)
+            _subtitleConfig.value = SubtitleStyleConfig(isCustomForVideo = false)
+        }
     }
 
     fun addExternalSubtitle(label: String, content: String, format: String) {

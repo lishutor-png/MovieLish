@@ -5,9 +5,14 @@ import android.net.Uri
 import com.example.data.local.MoviLishDatabase
 import com.example.data.local.entity.CloudAccountEntity
 import com.example.data.local.entity.MediaItemEntity
+import com.example.data.local.entity.VideoSubtitleConfigEntity
 import com.example.data.local.entity.WatchPositionEntity
 import com.example.data.model.MediaSource
 import com.example.data.model.MediaType
+import com.example.data.model.SubtitleBackgroundStyle
+import com.example.data.model.SubtitleFontFamily
+import com.example.data.model.SubtitleStyleConfig
+import com.example.data.model.SubtitleVerticalPosition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -17,6 +22,7 @@ class MediaRepository(private val database: MoviLishDatabase) {
     private val mediaDao = database.mediaDao()
     private val watchDao = database.watchPositionDao()
     private val cloudDao = database.cloudAccountDao()
+    private val videoSubtitleConfigDao = database.videoSubtitleConfigDao()
 
     val allMedia: Flow<List<MediaItemEntity>> = mediaDao.getAllMediaItems()
     val allMovies: Flow<List<MediaItemEntity>> = mediaDao.getMediaByType(MediaType.MOVIE)
@@ -75,7 +81,11 @@ class MediaRepository(private val database: MoviLishDatabase) {
 
     suspend fun deleteMediaItems(items: List<MediaItemEntity>, context: Context) = withContext(Dispatchers.IO) {
         val ids = items.map { it.id }
+        val prefs = context.getSharedPreferences("movilish_renamed_titles", Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+
         items.forEach { item ->
+            editor.remove(item.id).remove(item.fileUri)
             try {
                 if (item.fileUri.startsWith("file://")) {
                     val file = java.io.File(android.net.Uri.parse(item.fileUri).path ?: "")
@@ -87,7 +97,9 @@ class MediaRepository(private val database: MoviLishDatabase) {
                 // Ignore physical file delete failure if read-only or restricted
             }
             watchDao.clearWatchPosition(item.id)
+            videoSubtitleConfigDao.resetConfigForVideo(item.id)
         }
+        editor.apply()
         mediaDao.deleteMediaByIds(ids)
     }
 
@@ -103,6 +115,13 @@ class MediaRepository(private val database: MoviLishDatabase) {
         val trimmed = newTitle.trim()
         if (trimmed.isEmpty()) return@withContext false
 
+        // 1. Permanently store rename in SharedPreferences to protect from MediaStore rescan overrides
+        val prefs = context.getSharedPreferences("movilish_renamed_titles", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(item.id, trimmed)
+            .putString(item.fileUri, trimmed)
+            .apply()
+
         var updatedFileUri = item.fileUri
         var updatedFolderPath = item.folderPath
 
@@ -116,8 +135,19 @@ class MediaRepository(private val database: MoviLishDatabase) {
                     if (oldFile.renameTo(newFile)) {
                         updatedFileUri = "file://${newFile.absolutePath}"
                         updatedFolderPath = newFile.parent ?: item.folderPath
+                        prefs.edit()
+                            .putString(updatedFileUri, trimmed)
+                            .apply()
                     }
                 }
+            } else if (item.fileUri.startsWith("content://")) {
+                try {
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Video.Media.TITLE, trimmed)
+                        put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, trimmed)
+                    }
+                    context.contentResolver.update(android.net.Uri.parse(item.fileUri), values, null, null)
+                } catch (_: Exception) {}
             }
         } catch (_: Exception) {
             // Keep existing path if physical file rename is restricted by OS
@@ -136,9 +166,49 @@ class MediaRepository(private val database: MoviLishDatabase) {
     suspend fun scanDeviceLibrary(context: Context): Int = withContext(Dispatchers.IO) {
         val scanned = SmartMediaScanner.scanDeviceMediaStore(context)
         if (scanned.isNotEmpty()) {
-            mediaDao.insertMediaList(scanned)
+            val prefs = context.getSharedPreferences("movilish_renamed_titles", Context.MODE_PRIVATE)
+            val merged = scanned.map { item ->
+                val customTitle = prefs.getString(item.id, null) ?: prefs.getString(item.fileUri, null)
+                if (!customTitle.isNullOrBlank()) {
+                    item.copy(title = customTitle)
+                } else {
+                    item
+                }
+            }
+            mediaDao.insertMediaList(merged)
         }
         scanned.size
+    }
+
+    suspend fun getVideoSubtitleConfig(mediaId: String): SubtitleStyleConfig? = withContext(Dispatchers.IO) {
+        val entity = videoSubtitleConfigDao.getConfigForVideo(mediaId) ?: return@withContext null
+        SubtitleStyleConfig(
+            verticalPosition = try { SubtitleVerticalPosition.valueOf(entity.verticalPosition) } catch (_: Exception) { SubtitleVerticalPosition.BOTTOM },
+            verticalOffsetDp = entity.verticalOffsetDp,
+            fontSizeSp = entity.fontSizeSp,
+            textColorHex = entity.textColorHex,
+            backgroundStyle = try { SubtitleBackgroundStyle.valueOf(entity.backgroundStyle) } catch (_: Exception) { SubtitleBackgroundStyle.TRANSLUCENT_BLACK },
+            fontFamily = try { SubtitleFontFamily.valueOf(entity.fontFamily) } catch (_: Exception) { SubtitleFontFamily.DEFAULT },
+            isCustomForVideo = true
+        )
+    }
+
+    suspend fun saveVideoSubtitleConfig(mediaId: String, config: SubtitleStyleConfig) = withContext(Dispatchers.IO) {
+        videoSubtitleConfigDao.saveConfig(
+            VideoSubtitleConfigEntity(
+                mediaId = mediaId,
+                fontSizeSp = config.fontSizeSp,
+                verticalPosition = config.verticalPosition.name,
+                verticalOffsetDp = config.verticalOffsetDp,
+                textColorHex = config.textColorHex,
+                backgroundStyle = config.backgroundStyle.name,
+                fontFamily = config.fontFamily.name
+            )
+        )
+    }
+
+    suspend fun resetVideoSubtitleConfig(mediaId: String) = withContext(Dispatchers.IO) {
+        videoSubtitleConfigDao.resetConfigForVideo(mediaId)
     }
 
     suspend fun syncCloudAccount(providerId: String) = withContext(Dispatchers.IO) {

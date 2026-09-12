@@ -15,7 +15,9 @@ enum class GestureType {
     ASPECT_RATIO,
     LOCK_INFO,
     SLEEP_TIMER,
-    ORIENTATION
+    ORIENTATION,
+    AUDIO_TRACK,
+    AUDIO_EFFECT
 }
 
 enum class SleepTimerOption(val label: String, val minutes: Int) {
