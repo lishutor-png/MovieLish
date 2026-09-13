@@ -1,16 +1,20 @@
 package com.example
 
 import android.Manifest
+import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.util.Rational
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,17 +50,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.vault.HiddenVaultManager
 import com.example.player.MoviLishPlayerView
 import com.example.ui.MainViewModel
 import com.example.ui.NightModeOption
 import com.example.ui.screens.CloudStorageScreen
+import com.example.ui.screens.HiddenVaultScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.OfflineDownloadsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TvSeriesDetailScreen
 import com.example.ui.theme.MoviLishTheme
+import com.example.util.BiometricAuthHelper
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
@@ -68,14 +75,54 @@ class MainActivity : ComponentActivity() {
             val nightMode by viewModel.nightMode.collectAsStateWithLifecycle()
 
             MoviLishTheme(nightMode = nightMode) {
-                MoviLishApp(viewModel = viewModel)
+                MoviLishApp(
+                    viewModel = viewModel,
+                    onRequestPip = { enterPipMode() }
+                )
             }
         }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (viewModel.activePlayingMedia.value != null) {
+            enterPipMode()
+        }
+    }
+
+    fun enterPipMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+                enterPictureInPictureMode(params)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        viewModel.setIsInPipMode(isInPictureInPictureMode)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Automatically prune and sync when returning from other apps
+        viewModel.refreshLibrary()
     }
 }
 
 @Composable
-fun MoviLishApp(viewModel: MainViewModel) {
+fun MoviLishApp(
+    viewModel: MainViewModel,
+    onRequestPip: () -> Unit = {}
+) {
     val context = LocalContext.current
 
     // State Collection
@@ -99,6 +146,15 @@ fun MoviLishApp(viewModel: MainViewModel) {
     val subtitleConfig by viewModel.subtitleConfig.collectAsStateWithLifecycle()
     val initialResumePositionMs by viewModel.initialResumePositionMs.collectAsStateWithLifecycle()
     val selectedSeriesName by viewModel.selectedSeriesName.collectAsStateWithLifecycle()
+
+    val isPrivateSession by viewModel.isPrivateSession.collectAsStateWithLifecycle()
+    val isInPipMode by viewModel.isInPipMode.collectAsStateWithLifecycle()
+    val isBackgroundPlayEnabled by viewModel.isBackgroundPlayEnabled.collectAsStateWithLifecycle()
+
+    val isVaultOpen by viewModel.isVaultOpen.collectAsStateWithLifecycle()
+    val vaultFolderName by viewModel.vaultFolderName.collectAsStateWithLifecycle()
+    val vaultVideos by viewModel.vaultVideos.collectAsStateWithLifecycle()
+    val isVaultLoading by viewModel.isVaultLoading.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableIntStateOf(0) }
 
@@ -133,6 +189,21 @@ fun MoviLishApp(viewModel: MainViewModel) {
         }
     }
 
+    // Scoped Storage physical deletion launcher
+    val deleteConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            viewModel.onDeletionConsentGranted()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.deletePendingIntent.collect { request ->
+            deleteConsentLauncher.launch(request)
+        }
+    }
+
     // Auto-prompt permission or auto-scan on initial launch
     LaunchedEffect(Unit) {
         if (!hasStoragePermission) {
@@ -162,6 +233,73 @@ fun MoviLishApp(viewModel: MainViewModel) {
         }
     }
 
+    // Directory Picker for Hidden Vault (Supports choosing any folder, including folders with dot prefix like .nama)
+    val hiddenFolderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        uri?.let {
+            val doc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, it)
+            val name = doc?.name ?: ".privat"
+            HiddenVaultManager.saveFolder(context, it, name)
+            viewModel.openVault(it, name)
+        }
+    }
+
+    // Biometric Trigger for Hidden Vault
+    val fragmentActivity = context as? FragmentActivity
+    val onTriggerVault: () -> Unit = {
+        if (fragmentActivity != null) {
+            BiometricAuthHelper.authenticate(
+                activity = fragmentActivity,
+                title = "Folder Rahasia",
+                subtitle = "Pindai sidik jari atau masukkan kunci layar untuk membuka",
+                onSuccess = {
+                    val savedUri = HiddenVaultManager.getSavedFolderUri(context)
+                    if (savedUri != null) {
+                        val savedName = HiddenVaultManager.getSavedFolderName(context) ?: ".privat"
+                        viewModel.openVault(savedUri, savedName)
+                    } else {
+                        // First time: let user pick any folder including .nama
+                        hiddenFolderPickerLauncher.launch(null)
+                    }
+                },
+                onError = { err ->
+                    Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                }
+            )
+        } else {
+            val savedUri = HiddenVaultManager.getSavedFolderUri(context)
+            if (savedUri != null) {
+                val savedName = HiddenVaultManager.getSavedFolderName(context) ?: ".privat"
+                viewModel.openVault(savedUri, savedName)
+            } else {
+                hiddenFolderPickerLauncher.launch(null)
+            }
+        }
+    }
+
+    // If Hidden Vault is open, show the private vault screen
+    if (isVaultOpen) {
+        HiddenVaultScreen(
+            folderName = vaultFolderName,
+            videos = vaultVideos,
+            isLoading = isVaultLoading,
+            onPlayVideo = { video ->
+                viewModel.playMedia(video, isPrivate = true)
+            },
+            onChangeFolder = {
+                hiddenFolderPickerLauncher.launch(null)
+            },
+            onRefresh = {
+                viewModel.refreshVault()
+            },
+            onClose = {
+                viewModel.closeVault()
+            }
+        )
+        return
+    }
+
     // If a video is playing, show the fullscreen cinema player
     if (activePlayingMedia != null) {
         MoviLishPlayerView(
@@ -183,7 +321,10 @@ fun MoviLishApp(viewModel: MainViewModel) {
             },
             onBack = {
                 viewModel.closePlayer()
-            }
+            },
+            isPrivateSession = isPrivateSession,
+            isInPipMode = isInPipMode,
+            onRequestPip = onRequestPip
         )
         return
     }
@@ -346,7 +487,8 @@ fun MoviLishApp(viewModel: MainViewModel) {
                     onDeleteSingleMedia = { viewModel.deleteSingleMedia(it) },
                     onDeleteMultipleMedia = { viewModel.deleteMultipleMedia(it) },
                     onRenameMedia = { item, newName -> viewModel.renameMedia(item, newName) },
-                    onRemoveFromContinueWatching = { viewModel.removeFromContinueWatching(it.id) }
+                    onRemoveFromContinueWatching = { viewModel.removeFromContinueWatching(it.id) },
+                    onTriggerVault = onTriggerVault
                 )
 
                 1 -> CloudStorageScreen(
@@ -371,7 +513,9 @@ fun MoviLishApp(viewModel: MainViewModel) {
 
                 3 -> SettingsScreen(
                     currentNightMode = nightMode,
-                    onSelectNightMode = { viewModel.setNightMode(it) }
+                    onSelectNightMode = { viewModel.setNightMode(it) },
+                    isBackgroundPlayEnabled = isBackgroundPlayEnabled,
+                    onToggleBackgroundPlay = { viewModel.toggleBackgroundPlay() }
                 )
             }
         }

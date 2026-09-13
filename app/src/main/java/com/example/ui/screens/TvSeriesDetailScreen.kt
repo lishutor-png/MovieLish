@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.local.entity.MediaItemEntity
+import com.example.util.VideoThumbnailView
 import com.example.data.local.entity.WatchPositionEntity
 import com.example.ui.components.formatTime
 
@@ -235,14 +236,13 @@ fun TvSeriesDetailScreen(
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(Color(0xFF0F172A))
                         ) {
-                            if (!ep.thumbnailUri.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = ep.thumbnailUri,
-                                    contentDescription = ep.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
+                            VideoThumbnailView(
+                                uriString = if (!ep.thumbnailUri.isNullOrBlank()) ep.thumbnailUri else ep.fileUri,
+                                modifier = Modifier.fillMaxSize(),
+                                placeholderIcon = Icons.Default.PlayArrow,
+                                targetWidth = 160,
+                                targetHeight = 100
+                            )
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.Center)

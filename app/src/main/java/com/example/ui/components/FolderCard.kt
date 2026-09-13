@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.model.MediaFolder
+import com.example.util.VideoThumbnailView
 
 @Composable
 fun FolderCard(
@@ -70,13 +71,15 @@ fun FolderCard(
                         )
                     )
             ) {
-                // If there's a video with thumbnail in this folder, show it subtly
-                if (!folder.latestMedia?.thumbnailUri.isNullOrBlank()) {
-                    AsyncImage(
-                        model = folder.latestMedia?.thumbnailUri,
-                        contentDescription = folder.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                // If there's a video in this folder, show its thumbnail subtly
+                val latest = folder.latestMedia
+                if (latest != null) {
+                    VideoThumbnailView(
+                        uriString = if (!latest.thumbnailUri.isNullOrBlank()) latest.thumbnailUri else latest.fileUri,
+                        modifier = Modifier.fillMaxSize(),
+                        placeholderIcon = Icons.Default.Folder,
+                        targetWidth = 200,
+                        targetHeight = 120
                     )
                     Box(
                         modifier = Modifier

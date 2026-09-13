@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.local.entity.MediaItemEntity
 import com.example.data.local.entity.WatchPositionEntity
+import com.example.util.VideoThumbnailView
 
 @Composable
 fun ContinueWatchingSection(
@@ -102,14 +103,13 @@ fun ContinueWatchingSection(
                                 .height(120.dp)
                                 .background(Color(0xFF0F172A))
                         ) {
-                            if (!media.thumbnailUri.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = media.thumbnailUri,
-                                    contentDescription = media.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
+                            VideoThumbnailView(
+                                uriString = if (!media.thumbnailUri.isNullOrBlank()) media.thumbnailUri else media.fileUri,
+                                modifier = Modifier.fillMaxSize(),
+                                placeholderIcon = Icons.Default.PlayArrow,
+                                targetWidth = 240,
+                                targetHeight = 135
+                            )
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()

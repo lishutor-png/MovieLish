@@ -29,12 +29,11 @@ fun MoviLishCinemaLogo(
             .size(size)
             .clip(CircleShape)
             .background(Color(0xFF000000))
-            .border(1.dp, Color(0x6638BDF8), CircleShape)
-            .padding(size * 0.12f),
+            .border(1.dp, Color(0x6638BDF8), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Image(
-            painter = painterResource(id = R.drawable.ic_movilish_logo_simple),
+            painter = painterResource(id = R.drawable.img_movilish_app_icon_1789259550185),
             contentDescription = "MoviLish Cinema Play Logo",
             modifier = Modifier.fillMaxSize()
         )

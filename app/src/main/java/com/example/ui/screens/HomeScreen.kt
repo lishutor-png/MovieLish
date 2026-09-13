@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -79,6 +82,7 @@ import com.example.ui.components.FolderCard
 import com.example.ui.components.MoviLishCinemaLogo
 import com.example.ui.components.TvSeriesCard
 import com.example.ui.components.VideoCard
+import com.example.ui.components.VideoListItem
 
 enum class VideoSortOrder(val label: String) {
     LATEST("Terbaru"),
@@ -113,6 +117,7 @@ fun HomeScreen(
     onDeleteMultipleMedia: (List<MediaItemEntity>) -> Unit = {},
     onRenameMedia: (MediaItemEntity, String) -> Unit = { _, _ -> },
     onRemoveFromContinueWatching: (MediaItemEntity) -> Unit = {},
+    onTriggerVault: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var isMultiSelectMode by remember { mutableStateOf(false) }
@@ -309,7 +314,10 @@ fun HomeScreen(
             ) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        MoviLishCinemaLogo(size = 38.dp)
+                        MoviLishCinemaLogo(
+                            size = 38.dp,
+                            modifier = Modifier.clickable(onClick = onTriggerVault)
+                        )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = "MoviLish",
@@ -318,6 +326,26 @@ fun HomeScreen(
                             color = Color.White,
                             letterSpacing = 0.5.sp
                         )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        // Disguised button: An unassuming subtle micro accent dot that triggers biometric hidden folder
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onTriggerVault
+                                )
+                                .testTag("btn_disguised_vault"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x3394A3B8))
+                            )
+                        }
                     }
                     Text(
                         text = "Pemutar Video Sinema & Serial Cerdas",
@@ -709,17 +737,15 @@ fun HomeScreen(
 
         // MAIN CONTENT AREA
         when {
-            // Case A: A Folder is Opened -> Show Videos inside that Folder
+            // Case A: A Folder is Opened -> Show Videos inside that Folder as a spacious, readable List
             selectedFolder != null -> {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 160.dp),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 90.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                LazyColumn(
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 90.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     if (currentFolderItems.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
+                        item {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -752,7 +778,7 @@ fun HomeScreen(
                         }
                     } else {
                         items(currentFolderItems, key = { it.id }) { video ->
-                            VideoCard(
+                            VideoListItem(
                                 media = video,
                                 watchPosition = watchPositions[video.id],
                                 onClick = {
@@ -940,8 +966,8 @@ fun HomeScreen(
                             }
                         }
 
-                        items(standaloneMovies, key = { it.id }) { movie ->
-                            VideoCard(
+                        items(standaloneMovies, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { movie ->
+                            VideoListItem(
                                 media = movie,
                                 watchPosition = watchPositions[movie.id],
                                 onClick = {
@@ -998,11 +1024,11 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { itemToDeleteSingle = null },
             title = {
-                Text("Hapus Video?", fontWeight = FontWeight.Bold, color = Color.White)
+                Text("Hapus Video dari HP?", fontWeight = FontWeight.Bold, color = Color.White)
             },
             text = {
                 Text(
-                    "Apakah Anda yakin ingin menghapus '${target?.title}'? File video akan dihapus dari penyimpanan perangkat dan daftar putar.",
+                    "Apakah Anda yakin ingin menghapus '${target?.title}'? File video ini akan dihapus permanen dari memori HP dan pustaka video.",
                     color = Color(0xFFCBD5E1)
                 )
             },
@@ -1017,7 +1043,7 @@ fun HomeScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
                     modifier = Modifier.testTag("btn_confirm_delete_single")
                 ) {
-                    Text("Hapus", color = Color.White)
+                    Text("Hapus Permanen", color = Color.White)
                 }
             },
             dismissButton = {
@@ -1035,11 +1061,11 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { showBatchDeleteConfirm = false },
             title = {
-                Text("Hapus $count Video Sekaligus?", fontWeight = FontWeight.Bold, color = Color.White)
+                Text("Hapus $count Video dari HP?", fontWeight = FontWeight.Bold, color = Color.White)
             },
             text = {
                 Text(
-                    "Apakah Anda yakin ingin menghapus $count video yang dipilih secara permanen dari penyimpanan perangkat?",
+                    "Apakah Anda yakin ingin menghapus $count video yang dipilih secara permanen dari memori HP?",
                     color = Color(0xFFCBD5E1)
                 )
             },
@@ -1055,7 +1081,7 @@ fun HomeScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
                     modifier = Modifier.testTag("btn_confirm_batch_delete")
                 ) {
-                    Text("Hapus Semua ($count)", color = Color.White)
+                    Text("Hapus Permanen ($count)", color = Color.White)
                 }
             },
             dismissButton = {

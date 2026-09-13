@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.ScreenRotation
@@ -133,6 +134,9 @@ fun MoviLishPlayerView(
     onResetSubtitleConfig: (() -> Unit)? = null,
     onPickExternalSubtitle: () -> Unit,
     onBack: () -> Unit,
+    isPrivateSession: Boolean = false,
+    isInPipMode: Boolean = false,
+    onRequestPip: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -821,10 +825,12 @@ fun MoviLishPlayerView(
         )
 
         // Gesture HUD Overlay (Brightness / Volume / Seek / Double-Tap / Aspect Ratio / Lock Info)
-        GestureHudOverlay(
-            hudState = gestureHudState,
-            doubleTapSeekDelta = doubleTapSeekDelta
-        )
+        if (!isInPipMode) {
+            GestureHudOverlay(
+                hudState = gestureHudState,
+                doubleTapSeekDelta = doubleTapSeekDelta
+            )
+        }
 
         // Buffering Indicator
         if (isBuffering && !isPrepared) {
@@ -849,7 +855,7 @@ fun MoviLishPlayerView(
 
         // Floating Lock Status / Unlock Button (Visible when locked or toggled)
         AnimatedVisibility(
-            visible = isLocked,
+            visible = isLocked && !isInPipMode,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -890,9 +896,9 @@ fun MoviLishPlayerView(
             }
         }
 
-        // Full Controls Overlay (Hidden when locked)
+        // Full Controls Overlay (Hidden when locked or in PiP)
         AnimatedVisibility(
-            visible = showControls && !isLocked,
+            visible = showControls && !isLocked && !isInPipMode,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -946,13 +952,32 @@ fun MoviLishPlayerView(
                     Spacer(modifier = Modifier.width(6.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = media.title,
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = media.title,
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (isPrivateSession) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(Color(0x3310B981))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "PRIVAT",
+                                        color = Color(0xFF34D399),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
                         val subInfo = buildString {
                             if (!media.seriesName.isNullOrBlank()) {
                                 append(media.seriesName)
@@ -1038,6 +1063,20 @@ fun MoviLishPlayerView(
                             contentDescription = "Ganti Orientasi Layar (${orientationMode.label})",
                             tint = if (orientationMode == ScreenOrientationMode.PORTRAIT) Color(0xFF38BDF8) else Color.White
                         )
+                    }
+
+                    // Picture-in-Picture Button
+                    if (onRequestPip != null) {
+                        IconButton(
+                            onClick = { onRequestPip() },
+                            modifier = Modifier.testTag("btn_pip_mode")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PictureInPictureAlt,
+                                contentDescription = "Picture-in-Picture (Layar Mengambang)",
+                                tint = Color.White
+                            )
+                        }
                     }
 
                     // Aspect Ratio Button
@@ -1445,7 +1484,7 @@ fun MoviLishPlayerView(
         }
 
         // Subtitle Settings Bottom Sheet
-        if (showSubtitleSheet) {
+        if (showSubtitleSheet && !isInPipMode) {
             SubtitleSettingsSheet(
                 tracks = subtitleTracks,
                 selectedTrackId = selectedSubtitleTrackId,
@@ -1466,7 +1505,7 @@ fun MoviLishPlayerView(
         }
 
         // Complete Audio Settings Bottom Sheet
-        if (showAudioSheet) {
+        if (showAudioSheet && !isInPipMode) {
             AudioSettingsSheet(
                 audioState = audioState,
                 availableAudioTracks = availableAudioTracks,
@@ -1485,7 +1524,7 @@ fun MoviLishPlayerView(
         }
 
         // Sleep Timer Bottom Sheet
-        if (showSleepTimerSheet) {
+        if (showSleepTimerSheet && !isInPipMode) {
             SleepTimerSheet(
                 state = sleepTimerState,
                 onSetTimer = { newState ->

@@ -2,20 +2,26 @@ package com.example.ui
 
 import android.app.Application
 import android.net.Uri
+import androidx.activity.result.IntentSenderRequest
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.MoviLishDatabase
 import com.example.data.local.entity.CloudAccountEntity
 import com.example.data.local.entity.MediaItemEntity
 import com.example.data.local.entity.WatchPositionEntity
+import com.example.data.model.MediaSource
 import com.example.data.model.MediaType
 import com.example.data.model.SubtitleStyleConfig
 import com.example.data.model.SubtitleTrack
+import com.example.data.repository.DeleteMediaResult
 import com.example.data.repository.MediaRepository
+import com.example.util.VideoThumbnailHelper
 import java.io.File
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
@@ -72,6 +78,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _activePlayingMedia = MutableStateFlow<MediaItemEntity?>(null)
     val activePlayingMedia = _activePlayingMedia.asStateFlow()
 
+    private val _isPrivateSession = MutableStateFlow(false)
+    val isPrivateSession = _isPrivateSession.asStateFlow()
+
+    private val _isInPipMode = MutableStateFlow(false)
+    val isInPipMode = _isInPipMode.asStateFlow()
+
+    private val _isBackgroundPlayEnabled = MutableStateFlow(true)
+    val isBackgroundPlayEnabled = _isBackgroundPlayEnabled.asStateFlow()
+
+    // Hidden Folder Vault State
+    private val _isVaultOpen = MutableStateFlow(false)
+    val isVaultOpen = _isVaultOpen.asStateFlow()
+
+    private val _vaultFolderName = MutableStateFlow(".privat")
+    val vaultFolderName = _vaultFolderName.asStateFlow()
+
+    private val _vaultVideos = MutableStateFlow<List<MediaItemEntity>>(emptyList())
+    val vaultVideos = _vaultVideos.asStateFlow()
+
+    private val _isVaultLoading = MutableStateFlow(false)
+    val isVaultLoading = _isVaultLoading.asStateFlow()
+
+    private var currentVaultUri: Uri? = null
+
     private val _activeSubtitleTracks = MutableStateFlow<List<SubtitleTrack>>(emptyList())
     val activeSubtitleTracks = _activeSubtitleTracks.asStateFlow()
 
@@ -80,6 +110,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _initialResumePositionMs = MutableStateFlow(0L)
     val initialResumePositionMs = _initialResumePositionMs.asStateFlow()
+
+    // IntentSender for Scoped Storage physical deletion consent
+    private val _deletePendingIntent = MutableSharedFlow<IntentSenderRequest>()
+    val deletePendingIntent = _deletePendingIntent.asSharedFlow()
+
+    private var pendingDeleteIds: List<String> = emptyList()
 
     // Selected Series for Detail View
     private val _selectedSeriesName = MutableStateFlow<String?>(null)
@@ -210,9 +246,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return tracks
     }
 
-    fun playMedia(media: MediaItemEntity) {
+    fun playMedia(media: MediaItemEntity, isPrivate: Boolean = false) {
         viewModelScope.launch {
-            val lastPos = repository.getWatchPosition(media.id)?.positionMs ?: 0L
+            // Verify if local video still exists on device storage
+            if (media.mediaSource == MediaSource.LOCAL && !isPrivate) {
+                val available = repository.isMediaFileAvailable(media, getApplication())
+                if (!available) {
+                    _scanMessage.value = "File video '${media.title}' tidak ditemukan di penyimpanan (telah dihapus di luar aplikasi). Memperbarui pustaka..."
+                    repository.pruneOrphanedMedia(getApplication())
+                    return@launch
+                }
+            }
+
+            _isPrivateSession.value = isPrivate
+            val lastPos = if (isPrivate) 0L else (repository.getWatchPosition(media.id)?.positionMs ?: 0L)
             _initialResumePositionMs.value = lastPos
             _activePlayingMedia.value = media
 
@@ -256,15 +303,78 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun deleteSingleMedia(item: MediaItemEntity) {
+    fun openVault(folderUri: Uri, folderName: String) {
+        currentVaultUri = folderUri
+        _vaultFolderName.value = folderName
+        _isVaultOpen.value = true
+        refreshVault()
+    }
+
+    fun refreshVault() {
+        val uri = currentVaultUri ?: return
         viewModelScope.launch {
-            repository.deleteSingleMedia(item, getApplication())
+            _isVaultLoading.value = true
+            val items = com.example.data.vault.HiddenVaultManager.scanHiddenFolder(getApplication(), uri)
+            _vaultVideos.value = items
+            _isVaultLoading.value = false
         }
     }
 
+    fun closeVault() {
+        _isVaultOpen.value = false
+    }
+
+    fun setIsInPipMode(inPip: Boolean) {
+        _isInPipMode.value = inPip
+    }
+
+    fun toggleBackgroundPlay() {
+        _isBackgroundPlayEnabled.value = !_isBackgroundPlayEnabled.value
+    }
+
+    fun deleteSingleMedia(item: MediaItemEntity) {
+        deleteMultipleMedia(listOf(item))
+    }
+
     fun deleteMultipleMedia(items: List<MediaItemEntity>) {
+        if (items.isEmpty()) return
         viewModelScope.launch {
-            repository.deleteMediaItems(items, getApplication())
+            val result = repository.deleteMediaItems(items, getApplication())
+            when (result) {
+                is DeleteMediaResult.RequiresConsent -> {
+                    pendingDeleteIds = result.targetIds
+                    _deletePendingIntent.emit(IntentSenderRequest.Builder(result.intentSender).build())
+                }
+                is DeleteMediaResult.Success -> {
+                    VideoThumbnailHelper.clearCache()
+                    _scanMessage.value = if (items.size == 1) {
+                        "File '${items.first().title}' berhasil dihapus dari memori HP"
+                    } else {
+                        "${result.deletedCount} video berhasil dihapus dari memori HP"
+                    }
+                }
+                is DeleteMediaResult.Error -> {
+                    _scanMessage.value = result.message
+                }
+            }
+        }
+    }
+
+    fun onDeletionConsentGranted() {
+        viewModelScope.launch {
+            if (pendingDeleteIds.isNotEmpty()) {
+                val count = pendingDeleteIds.size
+                repository.finalizeDeletion(pendingDeleteIds, getApplication())
+                VideoThumbnailHelper.clearCache()
+                pendingDeleteIds = emptyList()
+                _scanMessage.value = "$count video berhasil dihapus permanen dari memori HP"
+            }
+        }
+    }
+
+    fun refreshLibrary() {
+        viewModelScope.launch {
+            repository.scanDeviceLibrary(getApplication())
         }
     }
 
@@ -286,9 +396,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closePlayer() {
         _activePlayingMedia.value = null
+        _isPrivateSession.value = false
+        _isInPipMode.value = false
     }
 
     fun savePlaybackPosition(positionMs: Long, durationMs: Long, isCompleted: Boolean) {
+        // Videos played from hidden folder vault NEVER save to Continue Watching
+        if (_isPrivateSession.value) return
         val media = _activePlayingMedia.value ?: return
         viewModelScope.launch {
             repository.saveWatchPosition(

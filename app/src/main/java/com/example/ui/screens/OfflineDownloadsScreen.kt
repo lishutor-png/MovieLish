@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.MediaItemEntity
 import com.example.data.local.entity.WatchPositionEntity
 import com.example.ui.components.formatTime
+import com.example.util.VideoThumbnailView
 
 @Composable
 fun OfflineDownloadsScreen(
@@ -144,15 +145,34 @@ fun OfflineDownloadsScreen(
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // Compact Thumbnail
+                        Box(
+                            modifier = Modifier
+                                .size(width = 88.dp, height = 54.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF0F172A))
+                        ) {
+                            VideoThumbnailView(
+                                uriString = if (!media.thumbnailUri.isNullOrBlank()) media.thumbnailUri else media.fileUri,
+                                modifier = Modifier.fillMaxSize(),
+                                placeholderIcon = Icons.Default.PlayArrow,
+                                targetWidth = 140,
+                                targetHeight = 86
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = media.title,
                                 color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                lineHeight = 18.sp
                             )
                             Spacer(modifier = Modifier.height(3.dp))
                             Row(

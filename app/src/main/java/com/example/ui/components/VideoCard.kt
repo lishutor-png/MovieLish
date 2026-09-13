@@ -52,6 +52,7 @@ import com.example.data.local.entity.MediaItemEntity
 import com.example.data.local.entity.WatchPositionEntity
 import com.example.data.model.MediaSource
 import com.example.data.model.MediaType
+import com.example.util.VideoThumbnailView
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -101,26 +102,13 @@ fun VideoCard(
                     .aspectRatio(16f / 9f)
                     .background(Color(0xFF0F172A))
             ) {
-                if (!media.thumbnailUri.isNullOrBlank()) {
-                    AsyncImage(
-                        model = media.thumbnailUri,
-                        contentDescription = media.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (media.mediaType == MediaType.TV_SERIES) Icons.Default.Tv else Icons.Default.Movie,
-                            contentDescription = null,
-                            tint = Color(0x33FFFFFF),
-                            modifier = Modifier.size(48.dp)
-                        )
-                    }
-                }
+                VideoThumbnailView(
+                    uriString = if (!media.thumbnailUri.isNullOrBlank()) media.thumbnailUri else media.fileUri,
+                    modifier = Modifier.fillMaxSize(),
+                    placeholderIcon = if (media.mediaType == MediaType.TV_SERIES) Icons.Default.Tv else Icons.Default.Movie,
+                    targetWidth = 240,
+                    targetHeight = 135
+                )
 
                 // Gradient Shade
                 Box(

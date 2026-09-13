@@ -54,4 +54,10 @@ interface MediaDao {
 
     @Query("SELECT COUNT(*) FROM media_items")
     suspend fun getMediaCount(): Int
+
+    @Query("SELECT * FROM media_items WHERE mediaSource = 'LOCAL'")
+    suspend fun getAllLocalMediaSync(): List<MediaItemEntity>
+
+    @Query("SELECT id FROM media_items WHERE mediaSource = 'LOCAL'")
+    suspend fun getAllLocalMediaIdsSync(): List<String>
 }
