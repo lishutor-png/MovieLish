@@ -15,6 +15,7 @@ import com.example.data.model.SubtitleStyleConfig
 import com.example.data.model.SubtitleTrack
 import com.example.data.repository.DeleteMediaResult
 import com.example.data.repository.MediaRepository
+import com.example.util.NaturalOrderComparator
 import com.example.util.VideoThumbnailHelper
 import java.io.File
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -315,7 +316,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isVaultLoading.value = true
             val items = com.example.data.vault.HiddenVaultManager.scanHiddenFolder(getApplication(), uri)
-            _vaultVideos.value = items
+            _vaultVideos.value = items.sortedWith(NaturalOrderComparator::compareMedia)
             _isVaultLoading.value = false
         }
     }

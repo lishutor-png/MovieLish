@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.local.entity.MediaItemEntity
+import com.example.util.NaturalOrderComparator
 import com.example.util.VideoThumbnailView
 import com.example.data.local.entity.WatchPositionEntity
 import com.example.ui.components.formatTime
@@ -74,7 +75,15 @@ fun TvSeriesDetailScreen(
 
     val episodesInSeason = remember(episodes, selectedSeason) {
         episodes.filter { (it.seasonNumber ?: 1) == selectedSeason }
-            .sortedBy { it.episodeNumber ?: 0 }
+            .sortedWith { a, b ->
+                val epA = a.episodeNumber
+                val epB = b.episodeNumber
+                if (epA != null && epB != null && epA != epB) {
+                    epA.compareTo(epB)
+                } else {
+                    NaturalOrderComparator.compareMedia(a, b)
+                }
+            }
     }
 
     val sampleEpisode = episodes.firstOrNull()

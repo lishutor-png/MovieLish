@@ -23,11 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedButton
@@ -37,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.MediaItemEntity
+import com.example.util.NaturalOrderComparator
 import com.example.util.VideoThumbnailView
 import java.util.concurrent.TimeUnit
 
@@ -92,7 +91,7 @@ fun HiddenVaultScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Tutup Folder Rahasia",
+                                contentDescription = "Kembali",
                                 tint = Color.White
                             )
                         }
@@ -108,7 +107,7 @@ fun HiddenVaultScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Lock,
+                                imageVector = Icons.Default.Folder,
                                 contentDescription = null,
                                 tint = Color(0xFF38BDF8),
                                 modifier = Modifier.size(18.dp)
@@ -118,32 +117,16 @@ fun HiddenVaultScreen(
                         Spacer(modifier = Modifier.width(12.dp))
 
                         Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = folderName,
-                                    color = Color.White,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(Color(0x3310B981))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "PRIVAT",
-                                        color = Color(0xFF34D399),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
                             Text(
-                                text = "Folder Tersembunyi (Berawalan Titik)",
+                                text = folderName,
+                                color = Color.White,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (videos.isNotEmpty()) "${videos.size} Berkas Media" else "Pustaka Media",
                                 color = Color(0xFF94A3B8),
                                 fontSize = 12.sp
                             )
@@ -173,31 +156,6 @@ fun HiddenVaultScreen(
                             )
                         }
                     }
-                }
-            }
-
-            // Privacy Security Banner
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0x1F38BDF8))
-                    .border(width = 1.dp, color = Color(0x3338BDF8))
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.VisibilityOff,
-                        contentDescription = null,
-                        tint = Color(0xFF38BDF8),
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Video yang diputar dari folder ini tidak akan disimpan ke daftar Lanjutkan Menonton.",
-                        color = Color(0xFFBAE6FD),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp
-                    )
                 }
             }
 
@@ -285,6 +243,9 @@ fun HiddenVaultScreen(
                     }
                 }
             } else {
+                val sortedVideos = remember(videos) {
+                    videos.sortedWith(NaturalOrderComparator::compareMedia)
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
@@ -297,13 +258,13 @@ fun HiddenVaultScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${videos.size} Video Ditemukan",
+                                text = "${sortedVideos.size} Video Ditemukan",
                                 color = Color(0xFF94A3B8),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "Ketuk untuk memutar tanpa jejak",
+                                text = "Urutan Nama A-Z",
                                 color = Color(0xFF64748B),
                                 fontSize = 11.sp
                             )
@@ -311,7 +272,7 @@ fun HiddenVaultScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                     }
 
-                    items(videos, key = { it.id }) { video ->
+                    items(sortedVideos, key = { it.id }) { video ->
                         HiddenVideoCard(
                             video = video,
                             onClick = { onPlayVideo(video) }

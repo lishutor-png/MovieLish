@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.VolumeDown
 import androidx.compose.material.icons.filled.VolumeMute
@@ -327,6 +328,41 @@ fun GestureHudOverlay(
                     Icon(
                         imageVector = if (hudState.gestureType == GestureType.AUDIO_TRACK) Icons.Default.Audiotrack else Icons.Default.GraphicEq,
                         contentDescription = "Audio Info",
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = hudState.message,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        // Repeat Mode Status HUD
+        AnimatedVisibility(
+            visible = hudState.isVisible && hudState.gestureType == GestureType.REPEAT_MODE,
+            enter = fadeIn(tween(100)),
+            exit = fadeOut(tween(300))
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(Color(0xEE090D16), RoundedCornerShape(16.dp))
+                    .border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .testTag("hud_repeat_mode_info"),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Repeat,
+                        contentDescription = "Mode Putar",
                         tint = Color(0xFF38BDF8),
                         modifier = Modifier.size(28.dp)
                     )

@@ -83,6 +83,7 @@ import com.example.ui.components.MoviLishCinemaLogo
 import com.example.ui.components.TvSeriesCard
 import com.example.ui.components.VideoCard
 import com.example.ui.components.VideoListItem
+import com.example.util.NaturalOrderComparator
 
 enum class VideoSortOrder(val label: String) {
     LATEST("Terbaru"),
@@ -137,7 +138,7 @@ fun HomeScreen(
         }
     }
 
-    var sortOrder by remember { mutableStateOf(VideoSortOrder.LATEST) }
+    var sortOrder by remember { mutableStateOf(VideoSortOrder.NAME) }
 
     // Folders grouping according to physical directories where videos reside
     val folderGroups = remember(mediaList) {
@@ -149,10 +150,10 @@ fun HomeScreen(
                     videoCount = items.size,
                     totalDurationMs = items.sumOf { it.durationMs },
                     latestMedia = items.maxByOrNull { it.dateAdded },
-                    items = items
+                    items = items.sortedWith(NaturalOrderComparator::compareMedia)
                 )
             }
-            .sortedByDescending { it.videoCount }
+            .sortedWith { a, b -> NaturalOrderComparator.compare(a.name, b.name) }
     }
 
     // Filtered folders by search query
@@ -185,8 +186,8 @@ fun HomeScreen(
                     matchesType && matchesQuery
                 }
             when (sortOrder) {
+                VideoSortOrder.NAME -> list.sortedWith(NaturalOrderComparator::compareMedia)
                 VideoSortOrder.LATEST -> list.sortedByDescending { it.dateAdded }
-                VideoSortOrder.NAME -> list.sortedBy { it.title.lowercase() }
                 VideoSortOrder.DURATION -> list.sortedByDescending { it.durationMs }
             }
         }
@@ -207,8 +208,8 @@ fun HomeScreen(
             matchesType && matchesQuery
         }
         when (sortOrder) {
+            VideoSortOrder.NAME -> list.sortedWith(NaturalOrderComparator::compareMedia)
             VideoSortOrder.LATEST -> list.sortedByDescending { it.dateAdded }
-            VideoSortOrder.NAME -> list.sortedBy { it.title.lowercase() }
             VideoSortOrder.DURATION -> list.sortedByDescending { it.durationMs }
         }
     }
@@ -316,7 +317,11 @@ fun HomeScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         MoviLishCinemaLogo(
                             size = 38.dp,
-                            modifier = Modifier.clickable(onClick = onTriggerVault)
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onTriggerVault
+                            )
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
@@ -326,26 +331,6 @@ fun HomeScreen(
                             color = Color.White,
                             letterSpacing = 0.5.sp
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        // Disguised button: An unassuming subtle micro accent dot that triggers biometric hidden folder
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = onTriggerVault
-                                )
-                                .testTag("btn_disguised_vault"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(4.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0x3394A3B8))
-                            )
-                        }
                     }
                     Text(
                         text = "Pemutar Video Sinema & Serial Cerdas",

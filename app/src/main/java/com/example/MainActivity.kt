@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,7 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TvSeriesDetailScreen
 import com.example.ui.theme.MoviLishTheme
 import com.example.util.BiometricAuthHelper
+import com.example.util.NaturalOrderComparator
 
 class MainActivity : FragmentActivity() {
 
@@ -233,26 +235,26 @@ fun MoviLishApp(
         }
     }
 
-    // Directory Picker for Hidden Vault (Supports choosing any folder, including folders with dot prefix like .nama)
+    // Directory Picker for Private Folder
     val hiddenFolderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         uri?.let {
             val doc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, it)
-            val name = doc?.name ?: ".privat"
+            val name = doc?.name ?: it.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/') ?: ".privat"
             HiddenVaultManager.saveFolder(context, it, name)
             viewModel.openVault(it, name)
         }
     }
 
-    // Biometric Trigger for Hidden Vault
+    // Biometric Trigger for Private Folder
     val fragmentActivity = context as? FragmentActivity
     val onTriggerVault: () -> Unit = {
         if (fragmentActivity != null) {
             BiometricAuthHelper.authenticate(
                 activity = fragmentActivity,
-                title = "Folder Rahasia",
-                subtitle = "Pindai sidik jari atau masukkan kunci layar untuk membuka",
+                title = "Verifikasi Keamanan",
+                subtitle = "Pindai sidik jari atau kunci layar perangkat untuk melanjutkan",
                 onSuccess = {
                     val savedUri = HiddenVaultManager.getSavedFolderUri(context)
                     if (savedUri != null) {
@@ -278,7 +280,59 @@ fun MoviLishApp(
         }
     }
 
-    // If Hidden Vault is open, show the private vault screen
+    // 1. If a video is playing, show the fullscreen cinema player (takes highest priority)
+    if (activePlayingMedia != null) {
+        val currentPlaying = activePlayingMedia!!
+        val currentFolderVideos = remember(allMedia, vaultVideos, currentPlaying.id, isPrivateSession) {
+            val rawList = if (isPrivateSession) {
+                vaultVideos
+            } else {
+                val targetPath = currentPlaying.folderPath
+                val targetName = currentPlaying.folderName
+                val filtered = if (!targetPath.isNullOrBlank()) {
+                    allMedia.filter { it.folderPath == targetPath }
+                } else {
+                    allMedia.filter { it.folderName == targetName }
+                }
+                if (filtered.isNotEmpty()) filtered else listOf(currentPlaying)
+            }
+            rawList.sortedWith(NaturalOrderComparator::compareMedia)
+        }
+
+        key(currentPlaying.id) {
+            MoviLishPlayerView(
+                media = currentPlaying,
+                initialPositionMs = initialResumePositionMs,
+                subtitleTracks = activeSubtitleTracks,
+                subtitleStyleConfig = subtitleConfig,
+                onSavePosition = { pos, dur, completed ->
+                    viewModel.savePlaybackPosition(pos, dur, completed)
+                },
+                onUpdateSubtitleConfig = { newConfig ->
+                    viewModel.updateSubtitleConfig(newConfig)
+                },
+                onResetSubtitleConfig = {
+                    viewModel.resetVideoSubtitleConfig()
+                },
+                onPickExternalSubtitle = {
+                    subtitlePickerLauncher.launch(arrayOf("*/*", "text/plain", "application/x-subrip"))
+                },
+                onBack = {
+                    viewModel.closePlayer()
+                },
+                isPrivateSession = isPrivateSession,
+                isInPipMode = isInPipMode,
+                onRequestPip = onRequestPip,
+                folderPlaylist = currentFolderVideos,
+                onPlayMedia = { nextMedia ->
+                    viewModel.playMedia(nextMedia, isPrivate = isPrivateSession)
+                }
+            )
+        }
+        return
+    }
+
+    // 2. If Private Folder is open, show the private vault screen
     if (isVaultOpen) {
         HiddenVaultScreen(
             folderName = vaultFolderName,
@@ -296,35 +350,6 @@ fun MoviLishApp(
             onClose = {
                 viewModel.closeVault()
             }
-        )
-        return
-    }
-
-    // If a video is playing, show the fullscreen cinema player
-    if (activePlayingMedia != null) {
-        MoviLishPlayerView(
-            media = activePlayingMedia!!,
-            initialPositionMs = initialResumePositionMs,
-            subtitleTracks = activeSubtitleTracks,
-            subtitleStyleConfig = subtitleConfig,
-            onSavePosition = { pos, dur, completed ->
-                viewModel.savePlaybackPosition(pos, dur, completed)
-            },
-            onUpdateSubtitleConfig = { newConfig ->
-                viewModel.updateSubtitleConfig(newConfig)
-            },
-            onResetSubtitleConfig = {
-                viewModel.resetVideoSubtitleConfig()
-            },
-            onPickExternalSubtitle = {
-                subtitlePickerLauncher.launch(arrayOf("*/*", "text/plain", "application/x-subrip"))
-            },
-            onBack = {
-                viewModel.closePlayer()
-            },
-            isPrivateSession = isPrivateSession,
-            isInPipMode = isInPipMode,
-            onRequestPip = onRequestPip
         )
         return
     }

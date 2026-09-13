@@ -55,8 +55,12 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.StayCurrentPortrait
 import androidx.compose.material.icons.filled.Subtitles
@@ -137,6 +141,9 @@ fun MoviLishPlayerView(
     isPrivateSession: Boolean = false,
     isInPipMode: Boolean = false,
     onRequestPip: (() -> Unit)? = null,
+    folderPlaylist: List<MediaItemEntity> = emptyList(),
+    onPlayMedia: ((MediaItemEntity) -> Unit)? = null,
+    initialRepeatMode: PlayerRepeatMode = PlayerRepeatMode.OFF,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -154,6 +161,34 @@ fun MoviLishPlayerView(
     var videoWidth by remember { mutableIntStateOf(0) }
     var videoHeight by remember { mutableIntStateOf(0) }
     var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
+
+    // Repeat Mode State
+    var repeatMode by remember { mutableStateOf(initialRepeatMode) }
+
+    // Folder playlist position tracking
+    val currentIndex = remember(folderPlaylist, media.id) {
+        val idx = folderPlaylist.indexOfFirst { it.id == media.id }
+        if (idx >= 0) idx else 0
+    }
+    val totalInFolder = folderPlaylist.size
+
+    val nextVideo: MediaItemEntity? = remember(folderPlaylist, currentIndex, repeatMode) {
+        if (folderPlaylist.isEmpty()) null
+        else if (currentIndex in 0 until folderPlaylist.size - 1) {
+            folderPlaylist[currentIndex + 1]
+        } else if (repeatMode == PlayerRepeatMode.REPEAT_ALL && folderPlaylist.isNotEmpty()) {
+            folderPlaylist.first()
+        } else null
+    }
+
+    val prevVideo: MediaItemEntity? = remember(folderPlaylist, currentIndex, repeatMode) {
+        if (folderPlaylist.isEmpty()) null
+        else if (currentIndex in 1 until folderPlaylist.size) {
+            folderPlaylist[currentIndex - 1]
+        } else if (repeatMode == PlayerRepeatMode.REPEAT_ALL && folderPlaylist.isNotEmpty()) {
+            folderPlaylist.last()
+        } else null
+    }
 
     // Audio Effects & Advanced Controls
     val audioEffects = remember { PlayerAudioEffects() }
@@ -235,7 +270,13 @@ fun MoviLishPlayerView(
                 val retriever = MediaMetadataRetriever()
                 val uri = Uri.parse(media.fileUri)
                 if (media.fileUri.startsWith("content://")) {
-                    retriever.setDataSource(context, uri)
+                    try {
+                        context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                            retriever.setDataSource(pfd.fileDescriptor)
+                        } ?: retriever.setDataSource(context, uri)
+                    } catch (_: Exception) {
+                        retriever.setDataSource(context, uri)
+                    }
                 } else if (media.fileUri.startsWith("file://") && uri.path != null) {
                     retriever.setDataSource(uri.path)
                 } else {
@@ -500,7 +541,23 @@ fun MoviLishPlayerView(
                             val player = MediaPlayer().apply {
                                 setSurface(surface)
                                 try {
-                                    setDataSource(ctx, Uri.parse(media.fileUri))
+                                    val uri = Uri.parse(media.fileUri)
+                                    if (media.fileUri.startsWith("content://")) {
+                                        var setSuccess = false
+                                        try {
+                                            ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                                                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                                                setSuccess = true
+                                            }
+                                        } catch (_: Exception) {}
+                                        if (!setSuccess) {
+                                            setDataSource(ctx, uri)
+                                        }
+                                    } else if (media.fileUri.startsWith("file://") && uri.path != null) {
+                                        setDataSource(uri.path!!)
+                                    } else {
+                                        setDataSource(ctx, uri)
+                                    }
                                     prepareAsync()
                                 } catch (e: Exception) {
                                     e.printStackTrace()
@@ -586,9 +643,72 @@ fun MoviLishPlayerView(
                                     }
                                     true
                                 }
-                                setOnCompletionListener {
+                                setOnCompletionListener { completedMp ->
                                     isPlaying = false
                                     onSavePosition(totalDurationMs, totalDurationMs, true)
+
+                                    // Check Sleep Timer rules: "kecuali sudah di set di timer"
+                                    if (sleepTimerState.option == SleepTimerOption.END_OF_VIDEO) {
+                                        sleepTimerState = SleepTimerState()
+                                        gestureHudState = PlayerGestureHudState(
+                                            gestureType = GestureType.SLEEP_TIMER,
+                                            message = "🌙 Waktu Tidur • Selesai di Akhir Video",
+                                            isVisible = true
+                                        )
+                                        return@setOnCompletionListener
+                                    }
+
+                                    if (sleepTimerState.option != SleepTimerOption.OFF) {
+                                        val remaining = (sleepTimerState.targetTimestampMs - System.currentTimeMillis()) / 1000
+                                        if (remaining <= 0) {
+                                            sleepTimerState = SleepTimerState()
+                                            gestureHudState = PlayerGestureHudState(
+                                                gestureType = GestureType.SLEEP_TIMER,
+                                                message = "🌙 Waktu Tidur Tiba • Pemutaran Berakhir",
+                                                isVisible = true
+                                            )
+                                            return@setOnCompletionListener
+                                        }
+                                    }
+
+                                    // Check Repeat One
+                                    if (repeatMode == PlayerRepeatMode.REPEAT_ONE) {
+                                        completedMp.seekTo(0)
+                                        completedMp.start()
+                                        isPlaying = true
+                                        currentPositionMs = 0L
+                                        gestureHudState = PlayerGestureHudState(
+                                            gestureType = GestureType.REPEAT_MODE,
+                                            message = "🔂 Mengulang Video Ini",
+                                            isVisible = true
+                                        )
+                                        return@setOnCompletionListener
+                                    }
+
+                                    // Next video in the same folder
+                                    val idx = folderPlaylist.indexOfFirst { it.id == media.id }
+                                    val targetNext = if (folderPlaylist.isNotEmpty()) {
+                                        if (idx in 0 until folderPlaylist.size - 1) {
+                                            folderPlaylist[idx + 1]
+                                        } else if (repeatMode == PlayerRepeatMode.REPEAT_ALL) {
+                                            folderPlaylist.first()
+                                        } else null
+                                    } else null
+
+                                    if (targetNext != null && onPlayMedia != null) {
+                                        gestureHudState = PlayerGestureHudState(
+                                            gestureType = GestureType.REPEAT_MODE,
+                                            message = "▶ Memutar: ${targetNext.title}",
+                                            isVisible = true
+                                        )
+                                        onPlayMedia(targetNext)
+                                    } else {
+                                        gestureHudState = PlayerGestureHudState(
+                                            gestureType = GestureType.REPEAT_MODE,
+                                            message = "Semua video dalam folder selesai",
+                                            isVisible = true
+                                        )
+                                    }
                                 }
                             }
                             mediaPlayer = player
@@ -961,22 +1081,6 @@ fun MoviLishPlayerView(
                                 maxLines = 1,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            if (isPrivateSession) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(Color(0x3310B981))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "PRIVAT",
-                                        color = Color(0xFF34D399),
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
                         }
                         val subInfo = buildString {
                             if (!media.seriesName.isNullOrBlank()) {
@@ -987,6 +1091,9 @@ fun MoviLishPlayerView(
                                 append(" • ")
                             }
                             append(media.format)
+                            if (totalInFolder > 1 && currentIndex >= 0) {
+                                append(" • Video ${currentIndex + 1}/$totalInFolder")
+                            }
                             if (media.cloudProvider != null) {
                                 append(" • ${media.cloudProvider}")
                             }
@@ -1159,6 +1266,38 @@ fun MoviLishPlayerView(
                         )
                     }
 
+                    // Repeat Mode (Loop/Sequential) Button
+                    IconButton(
+                        onClick = {
+                            repeatMode = when (repeatMode) {
+                                PlayerRepeatMode.OFF -> PlayerRepeatMode.REPEAT_ALL
+                                PlayerRepeatMode.REPEAT_ALL -> PlayerRepeatMode.REPEAT_ONE
+                                PlayerRepeatMode.REPEAT_ONE -> PlayerRepeatMode.OFF
+                            }
+                            val msg = when (repeatMode) {
+                                PlayerRepeatMode.REPEAT_ALL -> "🔁 Ulangi Folder: Berulang memutar video dalam folder"
+                                PlayerRepeatMode.REPEAT_ONE -> "🔂 Ulangi Video: Memutar video ini berulang-ulang"
+                                PlayerRepeatMode.OFF -> "▶ Putar Berurutan: Lanjut video selanjutnya"
+                            }
+                            gestureHudState = PlayerGestureHudState(
+                                gestureType = GestureType.REPEAT_MODE,
+                                message = msg,
+                                isVisible = true
+                            )
+                        },
+                        modifier = Modifier.testTag("btn_repeat_mode")
+                    ) {
+                        Icon(
+                            imageVector = when (repeatMode) {
+                                PlayerRepeatMode.REPEAT_ONE -> Icons.Default.RepeatOne
+                                PlayerRepeatMode.REPEAT_ALL -> Icons.Default.Repeat
+                                PlayerRepeatMode.OFF -> Icons.Default.Repeat
+                            },
+                            contentDescription = "Mode Pengulangan (${repeatMode.label})",
+                            tint = if (repeatMode != PlayerRepeatMode.OFF) Color(0xFF38BDF8) else Color.White
+                        )
+                    }
+
                     // Subtitle Button
                     IconButton(
                         onClick = { showSubtitleSheet = true },
@@ -1222,9 +1361,30 @@ fun MoviLishPlayerView(
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(32.dp),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // Previous Video in Folder Button
+                        IconButton(
+                            onClick = {
+                                if (prevVideo != null && onPlayMedia != null) {
+                                    onPlayMedia(prevVideo)
+                                }
+                            },
+                            enabled = prevVideo != null && onPlayMedia != null,
+                            modifier = Modifier
+                                .background(Color(0x66090D16), CircleShape)
+                                .size(48.dp)
+                                .testTag("btn_skip_previous")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SkipPrevious,
+                                contentDescription = "Video Sebelumnya dalam Folder",
+                                tint = if (prevVideo != null && onPlayMedia != null) Color.White else Color.White.copy(alpha = 0.3f),
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+
                         // Rewind 10s Button
                         IconButton(
                             onClick = {
@@ -1237,7 +1397,7 @@ fun MoviLishPlayerView(
                             },
                             modifier = Modifier
                                 .background(Color(0x66090D16), CircleShape)
-                                .size(52.dp)
+                                .size(50.dp)
                                 .testTag("btn_rewind_10s")
                         ) {
                             Icon(
@@ -1302,7 +1462,7 @@ fun MoviLishPlayerView(
                             },
                             modifier = Modifier
                                 .background(Color(0x66090D16), CircleShape)
-                                .size(52.dp)
+                                .size(50.dp)
                                 .testTag("btn_forward_10s")
                         ) {
                             Icon(
@@ -1310,6 +1470,27 @@ fun MoviLishPlayerView(
                                 contentDescription = "Maju 10 Detik",
                                 tint = Color.White,
                                 modifier = Modifier.size(30.dp)
+                            )
+                        }
+
+                        // Next Video in Folder Button
+                        IconButton(
+                            onClick = {
+                                if (nextVideo != null && onPlayMedia != null) {
+                                    onPlayMedia(nextVideo)
+                                }
+                            },
+                            enabled = nextVideo != null && onPlayMedia != null,
+                            modifier = Modifier
+                                .background(Color(0x66090D16), CircleShape)
+                                .size(48.dp)
+                                .testTag("btn_skip_next")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SkipNext,
+                                contentDescription = "Video Selanjutnya dalam Folder",
+                                tint = if (nextVideo != null && onPlayMedia != null) Color.White else Color.White.copy(alpha = 0.3f),
+                                modifier = Modifier.size(28.dp)
                             )
                         }
                     }
@@ -1412,6 +1593,56 @@ fun MoviLishPlayerView(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 )
+                            }
+
+                            // Repeat Mode Pill
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (repeatMode != PlayerRepeatMode.OFF) Color(0x3338BDF8) else Color(0x22FFFFFF))
+                                    .clickable {
+                                        repeatMode = when (repeatMode) {
+                                            PlayerRepeatMode.OFF -> PlayerRepeatMode.REPEAT_ALL
+                                            PlayerRepeatMode.REPEAT_ALL -> PlayerRepeatMode.REPEAT_ONE
+                                            PlayerRepeatMode.REPEAT_ONE -> PlayerRepeatMode.OFF
+                                        }
+                                        val msg = when (repeatMode) {
+                                            PlayerRepeatMode.REPEAT_ALL -> "🔁 Ulangi Folder: Berulang memutar video dalam folder"
+                                            PlayerRepeatMode.REPEAT_ONE -> "🔂 Ulangi Video: Memutar video ini berulang-ulang"
+                                            PlayerRepeatMode.OFF -> "▶ Putar Berurutan: Lanjut video selanjutnya"
+                                        }
+                                        gestureHudState = PlayerGestureHudState(
+                                            gestureType = GestureType.REPEAT_MODE,
+                                            message = msg,
+                                            isVisible = true
+                                        )
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .testTag("pill_repeat_mode")
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = when (repeatMode) {
+                                            PlayerRepeatMode.REPEAT_ONE -> Icons.Default.RepeatOne
+                                            PlayerRepeatMode.REPEAT_ALL -> Icons.Default.Repeat
+                                            PlayerRepeatMode.OFF -> Icons.Default.Repeat
+                                        },
+                                        contentDescription = null,
+                                        tint = if (repeatMode != PlayerRepeatMode.OFF) Color(0xFF38BDF8) else Color(0xFF94A3B8),
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = when (repeatMode) {
+                                            PlayerRepeatMode.REPEAT_ALL -> "ULANG: FOLDER"
+                                            PlayerRepeatMode.REPEAT_ONE -> "ULANG: 1 VIDEO"
+                                            PlayerRepeatMode.OFF -> "LANJUT: AUTO"
+                                        },
+                                        color = if (repeatMode != PlayerRepeatMode.OFF) Color(0xFF38BDF8) else Color(0xFF94A3B8),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
 
                             // Sleep Timer Active Pill

@@ -17,7 +17,14 @@ enum class GestureType {
     SLEEP_TIMER,
     ORIENTATION,
     AUDIO_TRACK,
-    AUDIO_EFFECT
+    AUDIO_EFFECT,
+    REPEAT_MODE
+}
+
+enum class PlayerRepeatMode(val label: String) {
+    OFF("Putar Berurutan"),       // Plays next video in folder, stops when folder reaches end
+    REPEAT_ALL("Ulangi Folder"),  // Loops all videos in the folder continuously
+    REPEAT_ONE("Ulangi Video Ini")// Loops current video continuously
 }
 
 enum class SleepTimerOption(val label: String, val minutes: Int) {
