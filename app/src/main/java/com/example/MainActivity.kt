@@ -349,6 +349,9 @@ fun MoviLishApp(
             },
             onClose = {
                 viewModel.closeVault()
+            },
+            onDeleteVideo = { video ->
+                viewModel.deleteHiddenVideo(video)
             }
         )
         return

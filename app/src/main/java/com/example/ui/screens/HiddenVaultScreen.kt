@@ -21,10 +21,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedButton
@@ -34,7 +38,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,8 +65,11 @@ fun HiddenVaultScreen(
     onPlayVideo: (MediaItemEntity) -> Unit,
     onChangeFolder: () -> Unit,
     onRefresh: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onDeleteVideo: (MediaItemEntity) -> Unit = {}
 ) {
+    var itemToDelete by remember { mutableStateOf<MediaItemEntity?>(null) }
+
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -275,11 +285,67 @@ fun HiddenVaultScreen(
                     items(sortedVideos, key = { it.id }) { video ->
                         HiddenVideoCard(
                             video = video,
-                            onClick = { onPlayVideo(video) }
+                            onClick = { onPlayVideo(video) },
+                            onDeleteClick = { itemToDelete = video }
                         )
                     }
                 }
             }
+        }
+
+        // Delete Confirmation Dialog for Vault Videos
+        if (itemToDelete != null) {
+            val target = itemToDelete
+            AlertDialog(
+                onDismissRequest = { itemToDelete = null },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.DeleteForever,
+                        contentDescription = null,
+                        tint = Color(0xFFEF4444),
+                        modifier = Modifier.size(32.dp)
+                    )
+                },
+                title = {
+                    Text(
+                        text = "Hapus Video dari HP?",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                },
+                text = {
+                    Text(
+                        text = "File '${target?.title}' akan dihapus secara permanen dari memori penyimpanan HP Anda dan tidak akan muncul kembali.",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 14.sp
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            if (target != null) {
+                                onDeleteVideo(target)
+                            }
+                            itemToDelete = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.testTag("btn_confirm_delete_vault_video")
+                    ) {
+                        Text("Hapus Permanen", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    OutlinedButton(
+                        onClick = { itemToDelete = null },
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF94A3B8))
+                    ) {
+                        Text("Batal")
+                    }
+                },
+                containerColor = Color(0xFF1E293B)
+            )
         }
     }
 }
@@ -287,7 +353,8 @@ fun HiddenVaultScreen(
 @Composable
 fun HiddenVideoCard(
     video: MediaItemEntity,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onDeleteClick: (() -> Unit)? = null
 ) {
     Box(
         modifier = Modifier
@@ -380,20 +447,42 @@ fun HiddenVideoCard(
                 }
             }
 
-            // Play Icon Action
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x2238BDF8)),
-                contentAlignment = Alignment.Center
+            // Actions: Delete & Play
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Putar Video",
-                    tint = Color(0xFF38BDF8),
-                    modifier = Modifier.size(20.dp)
-                )
+                if (onDeleteClick != null) {
+                    IconButton(
+                        onClick = onDeleteClick,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(Color(0x1AEF4444), CircleShape)
+                            .testTag("btn_delete_vault_${video.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = "Hapus Video dari HP",
+                            tint = Color(0xFFEF4444),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x2238BDF8)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = "Putar Video",
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }

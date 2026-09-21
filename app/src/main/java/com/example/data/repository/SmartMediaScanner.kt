@@ -180,12 +180,25 @@ object SmartMediaScanner {
             MediaStore.Video.Media.INTERNAL_CONTENT_URI
         )
 
+        // Persistent blacklist of files deleted by user to prevent reappearance on rescan
+        val deletedBlacklistPrefs = context.getSharedPreferences("movilish_deleted_media", Context.MODE_PRIVATE)
+
+        // Exclude pending and trashed items on modern Android
+        val selectionClauses = mutableListOf<String>()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            selectionClauses.add("${MediaStore.Video.Media.IS_PENDING} = 0")
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            selectionClauses.add("${MediaStore.MediaColumns.IS_TRASHED} = 0")
+        }
+        val querySelection = if (selectionClauses.isNotEmpty()) selectionClauses.joinToString(" AND ") else null
+
         for (baseUri in urisToScan) {
             try {
                 val cursor: Cursor? = contentResolver.query(
                     baseUri,
                     projection,
-                    null,
+                    querySelection,
                     null,
                     "${MediaStore.Video.Media.DATE_ADDED} DESC"
                 )
@@ -209,6 +222,35 @@ object SmartMediaScanner {
                         val bucketName = if (bucketCol != -1) it.getString(bucketCol) else null
                         val dataPath = if (dataCol != -1) it.getString(dataCol) else null
 
+                        val contentUri = Uri.withAppendedPath(baseUri, mediaStoreId.toString()).toString()
+                        val itemId = "local_${baseUri.lastPathSegment}_$mediaStoreId"
+
+                        // Check if file was explicitly deleted by user
+                        val isDeleted = deletedBlacklistPrefs.contains(itemId) ||
+                                deletedBlacklistPrefs.contains(contentUri) ||
+                                (!dataPath.isNullOrBlank() && deletedBlacklistPrefs.contains(dataPath))
+
+                        if (isDeleted) {
+                            // Ensure physical file is cleaned up if it still lingers
+                            if (!dataPath.isNullOrBlank()) {
+                                try {
+                                    val f = java.io.File(dataPath)
+                                    if (f.exists()) {
+                                        f.delete()
+                                    }
+                                } catch (_: Exception) {}
+                            }
+                            continue
+                        }
+
+                        // Check if physical file actually exists (avoid ghost entries)
+                        if (!dataPath.isNullOrBlank()) {
+                            val f = java.io.File(dataPath)
+                            if (!f.exists()) {
+                                continue
+                            }
+                        }
+
                         val folderName = when {
                             !bucketName.isNullOrBlank() -> bucketName
                             !dataPath.isNullOrBlank() -> {
@@ -229,8 +271,6 @@ object SmartMediaScanner {
                                 null
                             }
                         }
-
-                        val contentUri = Uri.withAppendedPath(baseUri, mediaStoreId.toString()).toString()
 
                         // Check if already in list
                         if (list.any { item -> item.fileUri == contentUri }) continue

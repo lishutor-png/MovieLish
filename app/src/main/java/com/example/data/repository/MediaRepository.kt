@@ -20,7 +20,11 @@ import java.util.UUID
 
 sealed class DeleteMediaResult {
     data class Success(val deletedCount: Int) : DeleteMediaResult()
-    data class RequiresConsent(val intentSender: android.content.IntentSender, val targetIds: List<String>) : DeleteMediaResult()
+    data class RequiresConsent(
+        val intentSender: android.content.IntentSender,
+        val targetIds: List<String>,
+        val targetItems: List<MediaItemEntity> = emptyList()
+    ) : DeleteMediaResult()
     data class Error(val message: String) : DeleteMediaResult()
 }
 
@@ -100,59 +104,103 @@ class MediaRepository(private val database: MoviLishDatabase) {
     suspend fun deleteMediaItems(items: List<MediaItemEntity>, context: Context): DeleteMediaResult = withContext(Dispatchers.IO) {
         if (items.isEmpty()) return@withContext DeleteMediaResult.Success(0)
 
+        val deletedBlacklistPrefs = context.getSharedPreferences("movilish_deleted_media", Context.MODE_PRIVATE)
+        val blacklistEditor = deletedBlacklistPrefs.edit()
+
         val contentUrisToRequest = mutableListOf<Uri>()
+        val itemsNeedingConsent = mutableListOf<MediaItemEntity>()
         val successfullyDeletedIds = mutableListOf<String>()
 
         for (item in items) {
-            var physicallyDeleted = false
+            var isDeleted = false
+            var realFilePath: String? = null
 
-            // 1. Try file:// or folderPath direct delete
+            // 1. Resolve real physical file path if possible
             try {
                 if (item.fileUri.startsWith("file://")) {
-                    val path = Uri.parse(item.fileUri).path
-                    if (path != null) {
-                        val file = java.io.File(path)
-                        if (file.exists()) {
-                            physicallyDeleted = file.delete()
+                    realFilePath = Uri.parse(item.fileUri).path
+                } else if (item.fileUri.startsWith("content://")) {
+                    val uri = Uri.parse(item.fileUri)
+                    try {
+                        context.contentResolver.query(
+                            uri,
+                            arrayOf(android.provider.MediaStore.Video.Media.DATA),
+                            null,
+                            null,
+                            null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val idx = cursor.getColumnIndex(android.provider.MediaStore.Video.Media.DATA)
+                                if (idx != -1) {
+                                    realFilePath = cursor.getString(idx)
+                                }
+                            }
                         }
-                    }
-                } else if (!item.folderPath.isNullOrBlank()) {
-                    val possibleFile = java.io.File(item.folderPath)
-                    if (possibleFile.isFile && possibleFile.exists()) {
-                        physicallyDeleted = possibleFile.delete()
+                    } catch (_: Exception) {}
+                } else {
+                    realFilePath = item.fileUri
+                }
+
+                // If realFilePath not resolved, search within folderPath
+                if (realFilePath.isNullOrBlank() && !item.folderPath.isNullOrBlank()) {
+                    val folder = java.io.File(item.folderPath)
+                    if (folder.exists() && folder.isDirectory) {
+                        val candidates = folder.listFiles { f ->
+                            f.isFile && (f.name == item.title || f.nameWithoutExtension == item.title ||
+                                    f.name.startsWith(item.title, ignoreCase = true))
+                        }
+                        if (!candidates.isNullOrEmpty()) {
+                            realFilePath = candidates.first().absolutePath
+                        }
                     }
                 }
             } catch (_: Exception) {}
 
-            // 2. Try MediaStore DATA path delete if available
-            if (!physicallyDeleted && item.fileUri.startsWith("content://")) {
+            // 2. Physical File Deletion
+            if (!realFilePath.isNullOrBlank()) {
                 try {
-                    val uri = Uri.parse(item.fileUri)
-                    context.contentResolver.query(uri, arrayOf(android.provider.MediaStore.Video.Media.DATA), null, null, null)?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val rawPath = cursor.getString(0)
-                            if (!rawPath.isNullOrBlank()) {
-                                val rawFile = java.io.File(rawPath)
-                                if (rawFile.exists()) {
-                                    physicallyDeleted = rawFile.delete()
-                                }
-                            }
+                    val f = java.io.File(realFilePath)
+                    if (f.exists()) {
+                        val ok = f.delete()
+                        if (ok || !f.exists()) {
+                            isDeleted = true
                         }
+                    } else {
+                        isDeleted = true
                     }
                 } catch (_: Exception) {}
             }
 
-            // 3. Try ContentResolver.delete
+            // 3. Storage Access Framework (SAF) Document Deletion if applicable
+            if (item.fileUri.startsWith("content://")) {
+                val uri = Uri.parse(item.fileUri)
+                try {
+                    if (android.provider.DocumentsContract.isDocumentUri(context, uri)) {
+                        val ok = android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri)
+                        if (ok) isDeleted = true
+                    }
+                } catch (_: Exception) {}
+
+                try {
+                    val docFile = androidx.documentfile.provider.DocumentFile.fromSingleUri(context, uri)
+                    if (docFile != null && docFile.exists()) {
+                        if (docFile.delete()) isDeleted = true
+                    }
+                } catch (_: Exception) {}
+            }
+
+            // 4. ContentResolver Deletion for MediaStore
             if (item.fileUri.startsWith("content://")) {
                 val uri = Uri.parse(item.fileUri)
                 try {
                     val rows = context.contentResolver.delete(uri, null, null)
-                    if (rows > 0 || physicallyDeleted) {
-                        successfullyDeletedIds.add(item.id)
-                    } else {
+                    if (rows > 0) {
+                        isDeleted = true
+                    } else if (!isDeleted) {
                         // Might require scoped storage consent on Android 11+
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                             contentUrisToRequest.add(uri)
+                            itemsNeedingConsent.add(item)
                         }
                     }
                 } catch (e: Exception) {
@@ -160,18 +208,39 @@ class MediaRepository(private val database: MoviLishDatabase) {
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && e is android.app.RecoverableSecurityException) {
                         return@withContext DeleteMediaResult.RequiresConsent(
                             intentSender = e.userAction.actionIntent.intentSender,
-                            targetIds = items.map { it.id }
+                            targetIds = listOf(item.id),
+                            targetItems = listOf(item)
                         )
                     }
                     // On Android 11+ (R) SecurityException
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                         contentUrisToRequest.add(uri)
+                        itemsNeedingConsent.add(item)
                     }
                 }
-            } else if (physicallyDeleted) {
+            }
+
+            // 5. If confirmed deleted physically or via content resolver
+            if (isDeleted) {
                 successfullyDeletedIds.add(item.id)
+                // Add to persistent blacklist so it is never re-indexed on app launch
+                blacklistEditor.putBoolean(item.id, true)
+                blacklistEditor.putBoolean(item.fileUri, true)
+                if (!realFilePath.isNullOrBlank()) {
+                    blacklistEditor.putBoolean(realFilePath, true)
+                    // Notify OS MediaScanner that this file is deleted
+                    try {
+                        android.media.MediaScannerConnection.scanFile(
+                            context,
+                            arrayOf(realFilePath),
+                            null,
+                            null
+                        )
+                    } catch (_: Exception) {}
+                }
             }
         }
+        blacklistEditor.apply()
 
         // If Scoped Storage requires OS confirmation dialog on Android 11+
         if (contentUrisToRequest.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
@@ -179,9 +248,12 @@ class MediaRepository(private val database: MoviLishDatabase) {
                 val pendingIntent = android.provider.MediaStore.createDeleteRequest(context.contentResolver, contentUrisToRequest)
                 return@withContext DeleteMediaResult.RequiresConsent(
                     intentSender = pendingIntent.intentSender,
-                    targetIds = items.map { it.id }
+                    targetIds = itemsNeedingConsent.map { it.id },
+                    targetItems = itemsNeedingConsent
                 )
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
 
         // Clean DB records for items that succeeded
@@ -190,7 +262,59 @@ class MediaRepository(private val database: MoviLishDatabase) {
             return@withContext DeleteMediaResult.Success(successfullyDeletedIds.size)
         }
 
-        DeleteMediaResult.Success(successfullyDeletedIds.size)
+        DeleteMediaResult.Success(0)
+    }
+
+    suspend fun completeDeletionAfterConsent(items: List<MediaItemEntity>, context: Context) = withContext(Dispatchers.IO) {
+        val deletedBlacklistPrefs = context.getSharedPreferences("movilish_deleted_media", Context.MODE_PRIVATE)
+        val blacklistEditor = deletedBlacklistPrefs.edit()
+
+        for (item in items) {
+            blacklistEditor.putBoolean(item.id, true)
+            blacklistEditor.putBoolean(item.fileUri, true)
+
+            // 1. Re-attempt contentResolver.delete (now granted permission)
+            if (item.fileUri.startsWith("content://")) {
+                try {
+                    val uri = Uri.parse(item.fileUri)
+                    context.contentResolver.delete(uri, null, null)
+                } catch (_: Exception) {}
+            }
+
+            // 2. Physical file cleanup
+            try {
+                val rawPath = if (item.fileUri.startsWith("file://")) {
+                    Uri.parse(item.fileUri).path
+                } else if (item.fileUri.startsWith("content://")) {
+                    var p: String? = null
+                    context.contentResolver.query(
+                        Uri.parse(item.fileUri),
+                        arrayOf(android.provider.MediaStore.Video.Media.DATA),
+                        null, null, null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val idx = cursor.getColumnIndex(android.provider.MediaStore.Video.Media.DATA)
+                            if (idx != -1) p = cursor.getString(idx)
+                        }
+                    }
+                    p
+                } else item.fileUri
+
+                if (!rawPath.isNullOrBlank()) {
+                    blacklistEditor.putBoolean(rawPath, true)
+                    val f = java.io.File(rawPath)
+                    if (f.exists()) {
+                        f.delete()
+                    }
+                    try {
+                        android.media.MediaScannerConnection.scanFile(context, arrayOf(rawPath), null, null)
+                    } catch (_: Exception) {}
+                }
+            } catch (_: Exception) {}
+        }
+        blacklistEditor.apply()
+
+        finalizeDeletion(items.map { it.id }, context)
     }
 
     suspend fun deleteSingleMedia(item: MediaItemEntity, context: Context): DeleteMediaResult = withContext(Dispatchers.IO) {
@@ -198,17 +322,24 @@ class MediaRepository(private val database: MoviLishDatabase) {
     }
 
     fun isMediaFileAvailable(item: MediaItemEntity, context: Context): Boolean {
+        val deletedBlacklist = context.getSharedPreferences("movilish_deleted_media", Context.MODE_PRIVATE)
+        if (deletedBlacklist.contains(item.id) || deletedBlacklist.contains(item.fileUri)) {
+            return false
+        }
+
         return try {
             if (item.fileUri.startsWith("content://")) {
                 val uri = Uri.parse(item.fileUri)
-                context.contentResolver.query(uri, arrayOf(android.provider.MediaStore.Video.Media._ID), null, null, null)?.use { cursor ->
-                    cursor.moveToFirst()
+                // Test if file content is actually openable / present on device
+                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use {
+                    it.length > 0 || it.declaredLength >= 0
                 } ?: false
             } else if (item.fileUri.startsWith("file://")) {
                 val path = Uri.parse(item.fileUri).path
-                path != null && java.io.File(path).exists()
+                path != null && java.io.File(path).exists() && java.io.File(path).length() > 0
             } else {
-                java.io.File(item.fileUri).exists()
+                val f = java.io.File(item.fileUri)
+                f.exists() && f.length() > 0
             }
         } catch (_: Exception) {
             false

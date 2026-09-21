@@ -264,4 +264,76 @@ object HiddenVaultManager {
             else -> "$sizeBytes B"
         }
     }
+
+    suspend fun deleteHiddenVideo(context: Context, item: MediaItemEntity): Boolean = withContext(Dispatchers.IO) {
+        var deleted = false
+        var targetPath: String? = null
+
+        // 1. Direct physical file deletion
+        try {
+            val uri = Uri.parse(item.fileUri)
+            targetPath = if (uri.scheme == "file") uri.path else null
+            if (targetPath.isNullOrBlank() && item.fileUri.startsWith("/")) {
+                targetPath = item.fileUri
+            }
+            if (!targetPath.isNullOrBlank()) {
+                val f = File(targetPath)
+                if (f.exists()) {
+                    deleted = f.delete()
+                } else {
+                    deleted = true
+                }
+            }
+        } catch (_: Exception) {}
+
+        // 2. Search directory by filename if path not directly pointing to file
+        if (!deleted && !item.folderPath.isNullOrBlank()) {
+            try {
+                val dir = File(item.folderPath)
+                if (dir.exists() && dir.isDirectory) {
+                    val matching = dir.listFiles { f ->
+                        f.isFile && (f.name == item.title || f.nameWithoutExtension == item.title ||
+                                f.name.startsWith(item.title, ignoreCase = true))
+                    }
+                    matching?.forEach { f ->
+                        if (f.delete()) {
+                            deleted = true
+                            targetPath = f.absolutePath
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        // 3. DocumentFile / DocumentsContract deletion if content URI
+        if (item.fileUri.startsWith("content://")) {
+            try {
+                val uri = Uri.parse(item.fileUri)
+                val doc = DocumentFile.fromSingleUri(context, uri)
+                if (doc != null && doc.exists()) {
+                    if (doc.delete()) deleted = true
+                }
+                if (!deleted && android.provider.DocumentsContract.isDocumentUri(context, uri)) {
+                    if (android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri)) {
+                        deleted = true
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        // Always blacklist deleted item so scanner never discovers it again
+        val blacklistPrefs = context.getSharedPreferences("movilish_deleted_media", Context.MODE_PRIVATE)
+        val editor = blacklistPrefs.edit()
+        editor.putBoolean(item.id, true)
+        editor.putBoolean(item.fileUri, true)
+        if (!targetPath.isNullOrBlank()) {
+            editor.putBoolean(targetPath, true)
+            try {
+                android.media.MediaScannerConnection.scanFile(context, arrayOf(targetPath), null, null)
+            } catch (_: Exception) {}
+        }
+        editor.apply()
+
+        deleted
+    }
 }

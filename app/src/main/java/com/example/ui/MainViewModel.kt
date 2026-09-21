@@ -15,6 +15,7 @@ import com.example.data.model.SubtitleStyleConfig
 import com.example.data.model.SubtitleTrack
 import com.example.data.repository.DeleteMediaResult
 import com.example.data.repository.MediaRepository
+import com.example.data.vault.HiddenVaultManager
 import com.example.util.NaturalOrderComparator
 import com.example.util.VideoThumbnailHelper
 import java.io.File
@@ -117,6 +118,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val deletePendingIntent = _deletePendingIntent.asSharedFlow()
 
     private var pendingDeleteIds: List<String> = emptyList()
+    private var pendingDeleteItems: List<MediaItemEntity> = emptyList()
 
     // Selected Series for Detail View
     private val _selectedSeriesName = MutableStateFlow<String?>(null)
@@ -344,14 +346,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             when (result) {
                 is DeleteMediaResult.RequiresConsent -> {
                     pendingDeleteIds = result.targetIds
+                    pendingDeleteItems = result.targetItems.ifEmpty { items }
                     _deletePendingIntent.emit(IntentSenderRequest.Builder(result.intentSender).build())
                 }
                 is DeleteMediaResult.Success -> {
                     VideoThumbnailHelper.clearCache()
                     _scanMessage.value = if (items.size == 1) {
-                        "File '${items.first().title}' berhasil dihapus dari memori HP"
+                        "File '${items.first().title}' berhasil dihapus permanen dari memori HP"
                     } else {
-                        "${result.deletedCount} video berhasil dihapus dari memori HP"
+                        "${result.deletedCount} video berhasil dihapus permanen dari memori HP"
                     }
                 }
                 is DeleteMediaResult.Error -> {
@@ -363,12 +366,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onDeletionConsentGranted() {
         viewModelScope.launch {
-            if (pendingDeleteIds.isNotEmpty()) {
-                val count = pendingDeleteIds.size
-                repository.finalizeDeletion(pendingDeleteIds, getApplication())
-                VideoThumbnailHelper.clearCache()
+            if (pendingDeleteItems.isNotEmpty()) {
+                val items = pendingDeleteItems
+                val count = items.size
+                pendingDeleteItems = emptyList()
                 pendingDeleteIds = emptyList()
+                repository.completeDeletionAfterConsent(items, getApplication())
+                VideoThumbnailHelper.clearCache()
                 _scanMessage.value = "$count video berhasil dihapus permanen dari memori HP"
+            } else if (pendingDeleteIds.isNotEmpty()) {
+                val ids = pendingDeleteIds
+                val count = ids.size
+                pendingDeleteIds = emptyList()
+                repository.finalizeDeletion(ids, getApplication())
+                VideoThumbnailHelper.clearCache()
+                _scanMessage.value = "$count video berhasil dihapus permanen dari memori HP"
+            }
+        }
+    }
+
+    fun deleteHiddenVideo(item: MediaItemEntity) {
+        viewModelScope.launch {
+            val ok = HiddenVaultManager.deleteHiddenVideo(getApplication(), item)
+            _vaultVideos.value = _vaultVideos.value.filter { it.id != item.id }
+            VideoThumbnailHelper.clearCache()
+            _scanMessage.value = if (ok) {
+                "File '${item.title}' berhasil dihapus permanen dari HP"
+            } else {
+                "File '${item.title}' telah dihapus dari daftar"
             }
         }
     }
