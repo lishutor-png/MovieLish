@@ -182,6 +182,7 @@ object SmartMediaScanner {
 
         // Persistent blacklist of files deleted by user to prevent reappearance on rescan
         val deletedBlacklistPrefs = context.getSharedPreferences("movilish_deleted_media", Context.MODE_PRIVATE)
+        val renamedPrefs = context.getSharedPreferences("movilish_renamed_titles", Context.MODE_PRIVATE)
 
         // Exclude pending and trashed items on modern Android
         val selectionClauses = mutableListOf<String>()
@@ -276,12 +277,16 @@ object SmartMediaScanner {
                         if (list.any { item -> item.fileUri == contentUri }) continue
 
                         val meta = parseFilename(displayName)
+                        val customTitle = renamedPrefs.getString(itemId, null)
+                            ?: renamedPrefs.getString(contentUri, null)
+                            ?: if (!dataPath.isNullOrBlank()) renamedPrefs.getString(dataPath, null) else null
+                        val finalTitle = if (!customTitle.isNullOrBlank()) customTitle else meta.title
                         val sizeFormatted = formatFileSize(sizeBytes)
 
                         list.add(
                             MediaItemEntity(
                                 id = "local_${baseUri.lastPathSegment}_$mediaStoreId",
-                                title = meta.title,
+                                title = finalTitle,
                                 mediaType = meta.mediaType,
                                 seriesName = meta.seriesName,
                                 seasonNumber = meta.seasonNumber,

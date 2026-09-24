@@ -1089,7 +1089,7 @@ fun HomeScreen(
             text = {
                 Column {
                     Text(
-                        "Masukkan nama baru untuk file video ini:",
+                        "Masukkan nama baru untuk file video ini (berkas fisik di memori HP akan ikut diganti):",
                         color = Color(0xFFCBD5E1),
                         fontSize = 13.sp
                     )

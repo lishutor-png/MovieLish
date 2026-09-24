@@ -206,6 +206,21 @@ fun MoviLishApp(
         }
     }
 
+    // Scoped Storage physical rename launcher
+    val renameConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            viewModel.onRenameConsentGranted()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.renamePendingIntent.collect { request ->
+            renameConsentLauncher.launch(request)
+        }
+    }
+
     // Auto-prompt permission or auto-scan on initial launch
     LaunchedEffect(Unit) {
         if (!hasStoragePermission) {

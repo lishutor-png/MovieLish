@@ -15,6 +15,7 @@ import com.example.data.model.SubtitleStyleConfig
 import com.example.data.model.SubtitleTrack
 import com.example.data.repository.DeleteMediaResult
 import com.example.data.repository.MediaRepository
+import com.example.data.repository.RenameMediaResult
 import com.example.data.vault.HiddenVaultManager
 import com.example.util.NaturalOrderComparator
 import com.example.util.VideoThumbnailHelper
@@ -119,6 +120,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var pendingDeleteIds: List<String> = emptyList()
     private var pendingDeleteItems: List<MediaItemEntity> = emptyList()
+
+    // IntentSender for Scoped Storage physical rename consent
+    private val _renamePendingIntent = MutableSharedFlow<IntentSenderRequest>()
+    val renamePendingIntent = _renamePendingIntent.asSharedFlow()
+
+    private var pendingRenameItem: MediaItemEntity? = null
+    private var pendingRenameNewTitle: String? = null
 
     // Selected Series for Detail View
     private val _selectedSeriesName = MutableStateFlow<String?>(null)
@@ -406,9 +414,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun renameMedia(item: MediaItemEntity, newTitle: String) {
         viewModelScope.launch {
-            val success = repository.renameMedia(item, newTitle, getApplication())
+            when (val result = repository.renameMedia(item, newTitle, getApplication())) {
+                is RenameMediaResult.Success -> {
+                    VideoThumbnailHelper.clearCache()
+                    _scanMessage.value = "Nama video dan berkas fisik berhasil diubah menjadi '${result.updatedItem.title}'"
+                }
+                is RenameMediaResult.RequiresConsent -> {
+                    pendingRenameItem = result.item
+                    pendingRenameNewTitle = result.newTitle
+                    _renamePendingIntent.emit(IntentSenderRequest.Builder(result.intentSender).build())
+                }
+                is RenameMediaResult.Error -> {
+                    _scanMessage.value = result.message
+                }
+            }
+        }
+    }
+
+    fun onRenameConsentGranted() {
+        val item = pendingRenameItem ?: return
+        val newTitle = pendingRenameNewTitle ?: return
+        pendingRenameItem = null
+        pendingRenameNewTitle = null
+        viewModelScope.launch {
+            val success = repository.completeRenameAfterConsent(item, newTitle, getApplication())
+            VideoThumbnailHelper.clearCache()
             if (success) {
-                _scanMessage.value = "Nama video berhasil diubah menjadi '$newTitle'"
+                _scanMessage.value = "Nama video dan berkas fisik berhasil diubah menjadi '$newTitle'"
+            } else {
+                _scanMessage.value = "Gagal mengubah berkas fisik setelah izin diberikan"
             }
         }
     }

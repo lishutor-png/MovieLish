@@ -28,6 +28,16 @@ sealed class DeleteMediaResult {
     data class Error(val message: String) : DeleteMediaResult()
 }
 
+sealed class RenameMediaResult {
+    data class Success(val updatedItem: MediaItemEntity) : RenameMediaResult()
+    data class RequiresConsent(
+        val intentSender: android.content.IntentSender,
+        val item: MediaItemEntity,
+        val newTitle: String
+    ) : RenameMediaResult()
+    data class Error(val message: String) : RenameMediaResult()
+}
+
 class MediaRepository(private val database: MoviLishDatabase) {
     private val mediaDao = database.mediaDao()
     private val watchDao = database.watchPositionDao()
@@ -366,56 +376,337 @@ class MediaRepository(private val database: MoviLishDatabase) {
         watchDao.clearWatchPosition(mediaId)
     }
 
-    suspend fun renameMedia(item: MediaItemEntity, newTitle: String, context: Context): Boolean = withContext(Dispatchers.IO) {
+    suspend fun renameMedia(item: MediaItemEntity, newTitle: String, context: Context): RenameMediaResult = withContext(Dispatchers.IO) {
         val trimmed = newTitle.trim()
-        if (trimmed.isEmpty()) return@withContext false
+        if (trimmed.isEmpty()) return@withContext RenameMediaResult.Error("Nama tidak boleh kosong")
 
-        // 1. Permanently store rename in SharedPreferences to protect from MediaStore rescan overrides
-        val prefs = context.getSharedPreferences("movilish_renamed_titles", Context.MODE_PRIVATE)
-        prefs.edit()
-            .putString(item.id, trimmed)
-            .putString(item.fileUri, trimmed)
-            .apply()
+        // 1. Determine original file extension
+        val ext = getMediaFileExtension(item, context)
 
+        // 2. Resolve clean base title and new physical filename
+        val (cleanTitle, newFileName) = resolveCleanTitleAndFileName(trimmed, ext)
+
+        // 3. Resolve physical file path on device storage
+        val physicalPath = resolvePhysicalPath(item, context)
+
+        var physicallyRenamed = false
         var updatedFileUri = item.fileUri
         var updatedFolderPath = item.folderPath
 
-        try {
-            if (item.fileUri.startsWith("file://")) {
-                val oldFile = java.io.File(android.net.Uri.parse(item.fileUri).path ?: "")
+        // 4. Try direct file rename on physical storage
+        if (!physicalPath.isNullOrBlank()) {
+            try {
+                val oldFile = java.io.File(physicalPath)
                 if (oldFile.exists()) {
-                    val ext = oldFile.extension
-                    val newFileName = if (ext.isNotEmpty()) "$trimmed.$ext" else trimmed
                     val newFile = java.io.File(oldFile.parentFile, newFileName)
                     if (oldFile.renameTo(newFile)) {
-                        updatedFileUri = "file://${newFile.absolutePath}"
+                        physicallyRenamed = true
+                        if (item.fileUri.startsWith("file://")) {
+                            updatedFileUri = "file://${newFile.absolutePath}"
+                        }
                         updatedFolderPath = newFile.parent ?: item.folderPath
-                        prefs.edit()
-                            .putString(updatedFileUri, trimmed)
-                            .apply()
+
+                        // Rescan both old and new paths in Android MediaScanner
+                        try {
+                            android.media.MediaScannerConnection.scanFile(
+                                context,
+                                arrayOf(oldFile.absolutePath, newFile.absolutePath),
+                                null,
+                                null
+                            )
+                        } catch (_: Exception) {}
+
+                        // If it's a MediaStore content URI, also update MediaStore record
+                        if (item.fileUri.startsWith("content://")) {
+                            try {
+                                val values = android.content.ContentValues().apply {
+                                    put(android.provider.MediaStore.Video.Media.DATA, newFile.absolutePath)
+                                    put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, newFileName)
+                                    put(android.provider.MediaStore.Video.Media.TITLE, cleanTitle)
+                                }
+                                context.contentResolver.update(android.net.Uri.parse(item.fileUri), values, null, null)
+                            } catch (_: Exception) {}
+                        }
                     }
                 }
-            } else if (item.fileUri.startsWith("content://")) {
-                try {
-                    val values = android.content.ContentValues().apply {
-                        put(android.provider.MediaStore.Video.Media.TITLE, trimmed)
-                        put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, trimmed)
-                    }
-                    context.contentResolver.update(android.net.Uri.parse(item.fileUri), values, null, null)
-                } catch (_: Exception) {}
-            }
-        } catch (_: Exception) {
-            // Keep existing path if physical file rename is restricted by OS
+            } catch (_: Exception) {}
         }
 
-        mediaDao.insertMedia(
-            item.copy(
-                title = trimmed,
-                fileUri = updatedFileUri,
-                folderPath = updatedFolderPath
-            )
+        // 5. Try SAF Document rename if document URI
+        if (!physicallyRenamed && item.fileUri.startsWith("content://")) {
+            val uri = android.net.Uri.parse(item.fileUri)
+            try {
+                if (android.provider.DocumentsContract.isDocumentUri(context, uri)) {
+                    val renamedUri = android.provider.DocumentsContract.renameDocument(context.contentResolver, uri, newFileName)
+                    if (renamedUri != null) {
+                        physicallyRenamed = true
+                        updatedFileUri = renamedUri.toString()
+                    }
+                }
+            } catch (_: Exception) {}
+
+            try {
+                val doc = androidx.documentfile.provider.DocumentFile.fromSingleUri(context, uri)
+                if (doc != null && doc.exists()) {
+                    if (doc.renameTo(newFileName)) {
+                        physicallyRenamed = true
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        // 6. Try MediaStore update if still not renamed
+        if (!physicallyRenamed && item.fileUri.startsWith("content://")) {
+            val uri = android.net.Uri.parse(item.fileUri)
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, newFileName)
+                put(android.provider.MediaStore.Video.Media.TITLE, cleanTitle)
+            }
+            try {
+                val rows = context.contentResolver.update(uri, values, null, null)
+                if (rows > 0) {
+                    physicallyRenamed = true
+                    if (!physicalPath.isNullOrBlank()) {
+                        val oldF = java.io.File(physicalPath)
+                        val newF = java.io.File(oldF.parentFile, newFileName)
+                        try {
+                            android.media.MediaScannerConnection.scanFile(
+                                context,
+                                arrayOf(oldF.absolutePath, newF.absolutePath),
+                                null,
+                                null
+                            )
+                        } catch (_: Exception) {}
+                    }
+                } else {
+                    // Might need write consent on Android 11+
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                        try {
+                            val pendingIntent = android.provider.MediaStore.createWriteRequest(
+                                context.contentResolver,
+                                listOf(uri)
+                            )
+                            return@withContext RenameMediaResult.RequiresConsent(
+                                intentSender = pendingIntent.intentSender,
+                                item = item,
+                                newTitle = cleanTitle
+                            )
+                        } catch (_: Exception) {}
+                    }
+                }
+            } catch (e: Exception) {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && e is android.app.RecoverableSecurityException) {
+                    return@withContext RenameMediaResult.RequiresConsent(
+                        intentSender = e.userAction.actionIntent.intentSender,
+                        item = item,
+                        newTitle = cleanTitle
+                    )
+                }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    try {
+                        val pendingIntent = android.provider.MediaStore.createWriteRequest(
+                            context.contentResolver,
+                            listOf(uri)
+                        )
+                        return@withContext RenameMediaResult.RequiresConsent(
+                            intentSender = pendingIntent.intentSender,
+                            item = item,
+                            newTitle = cleanTitle
+                        )
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+
+        // 7. Store persistently in SharedPreferences so reload never reverts
+        val prefs = context.getSharedPreferences("movilish_renamed_titles", Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        editor.putString(item.id, cleanTitle)
+        editor.putString(item.fileUri, cleanTitle)
+        editor.putString(updatedFileUri, cleanTitle)
+        if (!physicalPath.isNullOrBlank()) {
+            editor.putString(physicalPath, cleanTitle)
+            val oldF = java.io.File(physicalPath)
+            val newF = java.io.File(oldF.parentFile, newFileName)
+            editor.putString(newF.absolutePath, cleanTitle)
+        }
+        editor.apply()
+
+        // 8. Update Room DB
+        val updatedItem = item.copy(
+            title = cleanTitle,
+            fileUri = updatedFileUri,
+            folderPath = updatedFolderPath
         )
+        mediaDao.insertMedia(updatedItem)
+
+        RenameMediaResult.Success(updatedItem)
+    }
+
+    suspend fun completeRenameAfterConsent(item: MediaItemEntity, newTitle: String, context: Context): Boolean = withContext(Dispatchers.IO) {
+        val trimmed = newTitle.trim()
+        val ext = getMediaFileExtension(item, context)
+        val (cleanTitle, newFileName) = resolveCleanTitleAndFileName(trimmed, ext)
+        val physicalPath = resolvePhysicalPath(item, context)
+
+        // 1. With write consent granted, update MediaStore DISPLAY_NAME & TITLE
+        if (item.fileUri.startsWith("content://")) {
+            val uri = android.net.Uri.parse(item.fileUri)
+            try {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, newFileName)
+                    put(android.provider.MediaStore.Video.Media.TITLE, cleanTitle)
+                }
+                context.contentResolver.update(uri, values, null, null)
+            } catch (_: Exception) {}
+        }
+
+        // 2. Physical file rename if accessible
+        var updatedFileUri = item.fileUri
+        var updatedFolderPath = item.folderPath
+
+        if (!physicalPath.isNullOrBlank()) {
+            try {
+                val oldFile = java.io.File(physicalPath)
+                if (oldFile.exists()) {
+                    val newFile = java.io.File(oldFile.parentFile, newFileName)
+                    if (oldFile.renameTo(newFile)) {
+                        if (item.fileUri.startsWith("file://")) {
+                            updatedFileUri = "file://${newFile.absolutePath}"
+                        }
+                        updatedFolderPath = newFile.parent ?: item.folderPath
+                    }
+                    android.media.MediaScannerConnection.scanFile(
+                        context,
+                        arrayOf(oldFile.absolutePath, newFile.absolutePath),
+                        null,
+                        null
+                    )
+                }
+            } catch (_: Exception) {}
+        }
+
+        // 3. Update SharedPreferences
+        val prefs = context.getSharedPreferences("movilish_renamed_titles", Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        editor.putString(item.id, cleanTitle)
+        editor.putString(item.fileUri, cleanTitle)
+        editor.putString(updatedFileUri, cleanTitle)
+        if (!physicalPath.isNullOrBlank()) {
+            editor.putString(physicalPath, cleanTitle)
+            val oldF = java.io.File(physicalPath)
+            val newF = java.io.File(oldF.parentFile, newFileName)
+            editor.putString(newF.absolutePath, cleanTitle)
+        }
+        editor.apply()
+
+        // 4. Update Room DB
+        val updatedItem = item.copy(
+            title = cleanTitle,
+            fileUri = updatedFileUri,
+            folderPath = updatedFolderPath
+        )
+        mediaDao.insertMedia(updatedItem)
         true
+    }
+
+    private fun getMediaFileExtension(item: MediaItemEntity, context: Context): String {
+        try {
+            if (item.fileUri.startsWith("file://")) {
+                val path = android.net.Uri.parse(item.fileUri).path
+                val ext = path?.substringAfterLast('.', "")
+                if (!ext.isNullOrBlank()) return ext.lowercase()
+            }
+        } catch (_: Exception) {}
+
+        if (item.fileUri.startsWith("content://")) {
+            try {
+                val uri = android.net.Uri.parse(item.fileUri)
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(
+                        android.provider.MediaStore.Video.Media.DISPLAY_NAME,
+                        android.provider.MediaStore.Video.Media.DATA
+                    ),
+                    null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameCol = cursor.getColumnIndex(android.provider.MediaStore.Video.Media.DISPLAY_NAME)
+                        if (nameCol != -1) {
+                            val name = cursor.getString(nameCol)
+                            val ext = name?.substringAfterLast('.', "")
+                            if (!ext.isNullOrBlank()) return ext.lowercase()
+                        }
+                        val dataCol = cursor.getColumnIndex(android.provider.MediaStore.Video.Media.DATA)
+                        if (dataCol != -1) {
+                            val data = cursor.getString(dataCol)
+                            val ext = data?.substringAfterLast('.', "")
+                            if (!ext.isNullOrBlank()) return ext.lowercase()
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        if (item.format.isNotBlank() && item.format.length <= 5) {
+            return item.format.lowercase().removePrefix(".")
+        }
+
+        return "mp4"
+    }
+
+    private fun resolveCleanTitleAndFileName(inputTitle: String, ext: String): Pair<String, String> {
+        val cleanExt = ext.lowercase().removePrefix(".")
+        val cleanTitle: String
+        val newFileName: String
+        if (inputTitle.endsWith(".$cleanExt", ignoreCase = true)) {
+            cleanTitle = inputTitle.substringBeforeLast('.')
+            newFileName = inputTitle
+        } else {
+            cleanTitle = inputTitle
+            newFileName = "$inputTitle.$cleanExt"
+        }
+        return Pair(cleanTitle, newFileName)
+    }
+
+    private fun resolvePhysicalPath(item: MediaItemEntity, context: Context): String? {
+        try {
+            if (item.fileUri.startsWith("file://")) {
+                return android.net.Uri.parse(item.fileUri).path
+            }
+            if (item.fileUri.startsWith("/")) {
+                return item.fileUri
+            }
+            if (item.fileUri.startsWith("content://")) {
+                val uri = android.net.Uri.parse(item.fileUri)
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(android.provider.MediaStore.Video.Media.DATA),
+                    null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(android.provider.MediaStore.Video.Media.DATA)
+                        if (idx != -1) {
+                            val path = cursor.getString(idx)
+                            if (!path.isNullOrBlank()) return path
+                        }
+                    }
+                }
+            }
+            if (!item.folderPath.isNullOrBlank()) {
+                val folder = java.io.File(item.folderPath)
+                if (folder.exists() && folder.isDirectory) {
+                    val matching = folder.listFiles { f ->
+                        f.isFile && (f.name == item.title || f.nameWithoutExtension == item.title ||
+                                f.name.startsWith(item.title, ignoreCase = true))
+                    }
+                    if (!matching.isNullOrEmpty()) {
+                        return matching.first().absolutePath
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        return null
     }
 
     suspend fun scanDeviceLibrary(context: Context): Int = withContext(Dispatchers.IO) {
@@ -426,7 +717,9 @@ class MediaRepository(private val database: MoviLishDatabase) {
         val scanned = SmartMediaScanner.scanDeviceMediaStore(context)
         val prefs = context.getSharedPreferences("movilish_renamed_titles", Context.MODE_PRIVATE)
         val merged = scanned.map { item ->
-            val customTitle = prefs.getString(item.id, null) ?: prefs.getString(item.fileUri, null)
+            val customTitle = prefs.getString(item.id, null)
+                ?: prefs.getString(item.fileUri, null)
+                ?: (resolvePhysicalPath(item, context)?.let { prefs.getString(it, null) })
             if (!customTitle.isNullOrBlank()) {
                 item.copy(title = customTitle)
             } else {
