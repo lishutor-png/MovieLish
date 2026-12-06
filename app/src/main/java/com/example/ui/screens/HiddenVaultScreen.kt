@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -32,8 +31,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,14 +46,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.MediaItemEntity
+import com.example.ui.theme.BrightBlue
+import com.example.ui.theme.CinemaDanger
+import com.example.ui.theme.DeepBlack
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.PureWhite
 import com.example.util.NaturalOrderComparator
 import com.example.util.VideoThumbnailView
 import java.util.concurrent.TimeUnit
@@ -69,23 +75,25 @@ fun HiddenVaultScreen(
     onDeleteVideo: (MediaItemEntity) -> Unit = {}
 ) {
     var itemToDelete by remember { mutableStateOf<MediaItemEntity?>(null) }
+    val cs = MaterialTheme.colorScheme
 
     Surface(
         modifier = Modifier
             .fillMaxSize()
             .testTag("screen_hidden_vault"),
-        color = Color(0xFF090D16)
+        color = cs.background
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Header Bar
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF0F172A))
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .background(cs.surface)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -96,31 +104,32 @@ fun HiddenVaultScreen(
                         IconButton(
                             onClick = onClose,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(cs.surfaceVariant)
                                 .testTag("btn_close_vault")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Kembali",
-                                tint = Color.White
+                                tint = cs.onSurface
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
 
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color(0x3338BDF8))
-                                .border(1.dp, Color(0x6638BDF8), CircleShape),
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ElectricBlue.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Folder,
                                 contentDescription = null,
-                                tint = Color(0xFF38BDF8),
-                                modifier = Modifier.size(18.dp)
+                                tint = BrightBlue,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
 
@@ -129,44 +138,56 @@ fun HiddenVaultScreen(
                         Column {
                             Text(
                                 text = folderName,
-                                color = Color.White,
-                                fontSize = 17.sp,
+                                color = cs.onSurface,
+                                fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = if (videos.isNotEmpty()) "${videos.size} Berkas Media" else "Pustaka Media",
-                                color = Color(0xFF94A3B8),
+                                color = cs.onSurfaceVariant,
                                 fontSize = 12.sp
                             )
                         }
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         IconButton(
                             onClick = onRefresh,
-                            modifier = Modifier.testTag("btn_refresh_vault")
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(cs.surfaceVariant)
+                                .testTag("btn_refresh_vault")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
                                 contentDescription = "Segarkan",
-                                tint = Color(0xFF94A3B8)
+                                tint = cs.onSurfaceVariant
                             )
                         }
 
                         IconButton(
                             onClick = onChangeFolder,
-                            modifier = Modifier.testTag("btn_change_vault_folder")
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(ElectricBlue.copy(alpha = 0.16f))
+                                .testTag("btn_change_vault_folder")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.FolderOpen,
                                 contentDescription = "Ganti Folder",
-                                tint = Color(0xFF38BDF8)
+                                tint = BrightBlue
                             )
                         }
                     }
                 }
+                HorizontalDivider(thickness = 1.dp, color = cs.outlineVariant)
             }
 
             // Content Area
@@ -176,11 +197,11 @@ fun HiddenVaultScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = Color(0xFF38BDF8))
+                        CircularProgressIndicator(color = BrightBlue)
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = "Memindai berkas dalam folder...",
-                            color = Color(0xFF94A3B8),
+                            color = cs.onSurfaceVariant,
                             fontSize = 14.sp
                         )
                     }
@@ -194,20 +215,26 @@ fun HiddenVaultScreen(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(cs.surface)
+                            .border(1.dp, cs.outlineVariant, RoundedCornerShape(18.dp))
+                            .padding(24.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(72.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF1E293B)),
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(ElectricBlue.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Folder,
                                 contentDescription = null,
-                                tint = Color(0xFF64748B),
-                                modifier = Modifier.size(36.dp)
+                                tint = BrightBlue,
+                                modifier = Modifier.size(32.dp)
                             )
                         }
 
@@ -215,8 +242,8 @@ fun HiddenVaultScreen(
 
                         Text(
                             text = "Tidak Ada Video Ditemukan",
-                            color = Color.White,
-                            fontSize = 18.sp,
+                            color = cs.onSurface,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Bold
                         )
 
@@ -224,30 +251,36 @@ fun HiddenVaultScreen(
 
                         Text(
                             text = "Pastikan folder '$folderName' berisi file video (seperti .mp4, .mkv, .webm).",
-                            color = Color(0xFF94A3B8),
+                            color = cs.onSurfaceVariant,
                             fontSize = 13.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            textAlign = TextAlign.Center
                         )
 
-                        Spacer(modifier = Modifier.height(24.dp))
+                        Spacer(modifier = Modifier.height(22.dp))
 
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             OutlinedButton(
                                 onClick = onRefresh,
-                                modifier = Modifier.testTag("btn_empty_vault_refresh")
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("btn_empty_vault_refresh")
                             ) {
-                                Text("Segarkan", color = Color(0xFF38BDF8))
+                                Text("Segarkan", color = BrightBlue, fontWeight = FontWeight.SemiBold)
                             }
 
                             ElevatedButton(
                                 onClick = onChangeFolder,
+                                shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.elevatedButtonColors(
-                                    containerColor = Color(0xFF0284C7),
-                                    contentColor = Color.White
+                                    containerColor = ElectricBlue,
+                                    contentColor = PureWhite
                                 ),
-                                modifier = Modifier.testTag("btn_empty_vault_change_folder")
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("btn_empty_vault_change_folder")
                             ) {
-                                Text("Pilih Folder Lain")
+                                Text("Pilih Folder Lain", fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -258,8 +291,8 @@ fun HiddenVaultScreen(
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
                         Row(
@@ -269,13 +302,13 @@ fun HiddenVaultScreen(
                         ) {
                             Text(
                                 text = "${sortedVideos.size} Video Ditemukan",
-                                color = Color(0xFF94A3B8),
+                                color = cs.onSurfaceVariant,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
                                 text = "Urutan Nama A-Z",
-                                color = Color(0xFF64748B),
+                                color = cs.onSurfaceVariant,
                                 fontSize = 11.sp
                             )
                         }
@@ -298,11 +331,12 @@ fun HiddenVaultScreen(
             val target = itemToDelete
             AlertDialog(
                 onDismissRequest = { itemToDelete = null },
+                shape = RoundedCornerShape(18.dp),
                 icon = {
                     Icon(
                         imageVector = Icons.Default.DeleteForever,
                         contentDescription = null,
-                        tint = Color(0xFFEF4444),
+                        tint = CinemaDanger,
                         modifier = Modifier.size(32.dp)
                     )
                 },
@@ -310,13 +344,13 @@ fun HiddenVaultScreen(
                     Text(
                         text = "Hapus Video dari HP?",
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = cs.onSurface
                     )
                 },
                 text = {
                     Text(
                         text = "File '${target?.title}' akan dihapus secara permanen dari memori penyimpanan HP Anda dan tidak akan muncul kembali.",
-                        color = Color(0xFF94A3B8),
+                        color = cs.onSurfaceVariant,
                         fontSize = 14.sp
                     )
                 },
@@ -328,23 +362,23 @@ fun HiddenVaultScreen(
                             }
                             itemToDelete = null
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
-                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = CinemaDanger),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.testTag("btn_confirm_delete_vault_video")
                     ) {
-                        Text("Hapus Permanen", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Hapus Permanen", color = PureWhite, fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
                     OutlinedButton(
                         onClick = { itemToDelete = null },
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF94A3B8))
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.onSurfaceVariant)
                     ) {
                         Text("Batal")
                     }
                 },
-                containerColor = Color(0xFF1E293B)
+                containerColor = cs.surface
             )
         }
     }
@@ -356,12 +390,13 @@ fun HiddenVideoCard(
     onClick: () -> Unit,
     onDeleteClick: (() -> Unit)? = null
 ) {
+    val cs = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF131D31))
-            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(cs.surface)
+            .border(1.dp, cs.outlineVariant, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(12.dp)
             .testTag("hidden_video_card_${video.id}")
@@ -370,20 +405,19 @@ fun HiddenVideoCard(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Video Thumbnail / Icon Placeholder
             Box(
                 modifier = Modifier
-                    .size(width = 80.dp, height = 54.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF1E293B)),
+                    .size(width = 88.dp, height = 56.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(DeepBlack),
                 contentAlignment = Alignment.Center
             ) {
                 VideoThumbnailView(
                     uriString = if (!video.thumbnailUri.isNullOrBlank()) video.thumbnailUri else video.fileUri,
                     modifier = Modifier.fillMaxSize(),
                     placeholderIcon = Icons.Default.PlayArrow,
-                    targetWidth = 140,
-                    targetHeight = 90
+                    targetWidth = 160,
+                    targetHeight = 96
                 )
 
                 if (video.durationMs > 0) {
@@ -397,7 +431,7 @@ fun HiddenVideoCard(
                     ) {
                         Text(
                             text = formatVaultDuration(video.durationMs),
-                            color = Color.White,
+                            color = PureWhite,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -405,15 +439,15 @@ fun HiddenVideoCard(
                 }
             }
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
                 Text(
                     text = video.title,
-                    color = Color.White,
+                    color = cs.onSurface,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
@@ -425,13 +459,13 @@ fun HiddenVideoCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0x2238BDF8))
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(ElectricBlue.copy(alpha = 0.16f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = video.format,
-                            color = Color(0xFF38BDF8),
+                            color = BrightBlue,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -440,30 +474,30 @@ fun HiddenVideoCard(
                     if (!video.fileSizeFormatted.isNullOrBlank()) {
                         Text(
                             text = video.fileSizeFormatted,
-                            color = Color(0xFF94A3B8),
+                            color = cs.onSurfaceVariant,
                             fontSize = 11.sp
                         )
                     }
                 }
             }
 
-            // Actions: Delete & Play
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (onDeleteClick != null) {
                     IconButton(
                         onClick = onDeleteClick,
                         modifier = Modifier
-                            .size(36.dp)
-                            .background(Color(0x1AEF4444), CircleShape)
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CinemaDanger.copy(alpha = 0.14f))
                             .testTag("btn_delete_vault_${video.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.DeleteOutline,
                             contentDescription = "Hapus Video dari HP",
-                            tint = Color(0xFFEF4444),
+                            tint = CinemaDanger,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -471,15 +505,15 @@ fun HiddenVideoCard(
 
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x2238BDF8)),
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ElectricBlue),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = "Putar Video",
-                        tint = Color(0xFF38BDF8),
+                        tint = PureWhite,
                         modifier = Modifier.size(20.dp)
                     )
                 }

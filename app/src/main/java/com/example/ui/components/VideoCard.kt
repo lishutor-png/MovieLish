@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -41,17 +39,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.local.entity.MediaItemEntity
 import com.example.data.local.entity.WatchPositionEntity
 import com.example.data.model.MediaSource
 import com.example.data.model.MediaType
+import com.example.ui.theme.BrightBlue
+import com.example.ui.theme.CinemaDanger
+import com.example.ui.theme.DeepBlack
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.PureWhite
+import com.example.ui.theme.SoftBlue
 import com.example.util.VideoThumbnailView
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -67,6 +69,7 @@ fun VideoCard(
     onDeleteClick: (() -> Unit)? = null,
     onEditNameClick: (() -> Unit)? = null
 ) {
+    val cs = MaterialTheme.colorScheme
     val progress = if (watchPosition != null && watchPosition.durationMs > 0) {
         (watchPosition.positionMs.toFloat() / watchPosition.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
@@ -74,9 +77,12 @@ fun VideoCard(
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) Color(0xFF1E3A5F) else Color(0xFF1E293B)
+            containerColor = if (isSelected) ElectricBlue.copy(alpha = 0.14f) else cs.surface
         ),
-        border = if (isSelected) BorderStroke(2.dp, Color(0xFF38BDF8)) else null,
+        border = BorderStroke(
+            width = if (isSelected) 2.dp else 1.dp,
+            color = if (isSelected) BrightBlue else cs.outlineVariant
+        ),
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
@@ -100,7 +106,7 @@ fun VideoCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .background(Color(0xFF0F172A))
+                    .background(DeepBlack)
             ) {
                 VideoThumbnailView(
                     uriString = if (!media.thumbnailUri.isNullOrBlank()) media.thumbnailUri else media.fileUri,
@@ -110,7 +116,6 @@ fun VideoCard(
                     targetHeight = 135
                 )
 
-                // Gradient Shade
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -118,29 +123,30 @@ fun VideoCard(
                             Brush.verticalGradient(
                                 listOf(
                                     Color.Transparent,
-                                    Color(0x99000000)
+                                    Color(0xA6090B10)
                                 )
                             )
                         )
                 )
 
-                // Format Pill
+                // Format Badge
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp)
-                        .background(Color(0xCC090D16), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(DeepBlack.copy(alpha = 0.85f))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = media.format,
-                        color = Color(0xFF38BDF8),
-                        fontSize = 11.sp,
+                        color = SoftBlue,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
-                // Source indicator (Cloud vs Offline)
+                // Source indicator
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -150,13 +156,14 @@ fun VideoCard(
                     if (media.mediaSource == MediaSource.CLOUD || media.cloudProvider != null) {
                         Box(
                             modifier = Modifier
-                                .background(Color(0xCC090D16), CircleShape)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(DeepBlack.copy(alpha = 0.85f))
                                 .padding(5.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Cloud,
                                 contentDescription = "Penyimpanan Awan",
-                                tint = Color(0xFF38BDF8),
+                                tint = SoftBlue,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -164,36 +171,36 @@ fun VideoCard(
                     if (media.isOfflineAvailable) {
                         Box(
                             modifier = Modifier
-                                .background(Color(0xCC090D16), CircleShape)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(DeepBlack.copy(alpha = 0.85f))
                                 .padding(5.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DownloadDone,
                                 contentDescription = "Offline Siap",
-                                tint = Color(0xFF4ADE80),
+                                tint = BrightBlue,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
                     }
                 }
 
-                // Selection Checkbox Indicator (Top-End of Thumbnail)
                 if (isSelectionMode) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(8.dp)
                             .size(26.dp)
-                            .clip(CircleShape)
-                            .background(if (isSelected) Color(0xFF0284C7) else Color(0x99000000))
-                            .border(1.5.dp, if (isSelected) Color(0xFF38BDF8) else Color.White, CircleShape),
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isSelected) ElectricBlue else Color(0xAA090B10))
+                            .border(1.5.dp, if (isSelected) BrightBlue else PureWhite, RoundedCornerShape(8.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         if (isSelected) {
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = "Dipilih",
-                                tint = Color.White,
+                                tint = PureWhite,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -205,14 +212,15 @@ fun VideoCard(
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .background(Color(0x990284C7), CircleShape)
-                            .padding(10.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ElectricBlue.copy(alpha = 0.90f))
+                            .padding(9.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.PlayArrow,
                             contentDescription = "Putar",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
+                            tint = PureWhite,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -223,19 +231,19 @@ fun VideoCard(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(8.dp)
-                            .background(Color(0xCC000000), RoundedCornerShape(4.dp))
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(DeepBlack.copy(alpha = 0.85f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = formatTime(media.durationMs),
-                            color = Color.White,
-                            fontSize = 11.sp,
+                            color = PureWhite,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
                 }
 
-                // Watch Progress Bar along bottom edge of thumbnail
                 if (progress > 0f) {
                     LinearProgressIndicator(
                         progress = { progress },
@@ -243,7 +251,7 @@ fun VideoCard(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .height(3.dp),
-                        color = Color(0xFF38BDF8),
+                        color = BrightBlue,
                         trackColor = Color(0x66000000)
                     )
                 }
@@ -258,7 +266,7 @@ fun VideoCard(
                 ) {
                     Text(
                         text = media.title,
-                        color = Color.White,
+                        color = cs.onSurface,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -275,14 +283,15 @@ fun VideoCard(
                                 IconButton(
                                     onClick = onEditNameClick,
                                     modifier = Modifier
-                                        .size(32.dp)
-                                        .background(Color(0x1A38BDF8), CircleShape)
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(ElectricBlue.copy(alpha = 0.14f))
                                         .testTag("btn_edit_video_${media.id}")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Edit,
                                         contentDescription = "Ubah Nama Video",
-                                        tint = Color(0xFF38BDF8),
+                                        tint = BrightBlue,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -291,14 +300,15 @@ fun VideoCard(
                                 IconButton(
                                     onClick = onDeleteClick,
                                     modifier = Modifier
-                                        .size(32.dp)
-                                        .background(Color(0x1AEF4444), CircleShape)
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(CinemaDanger.copy(alpha = 0.14f))
                                         .testTag("btn_delete_video_${media.id}")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.DeleteOutline,
                                         contentDescription = "Hapus Video",
-                                        tint = Color(0xFFEF4444),
+                                        tint = CinemaDanger,
                                         modifier = Modifier.size(17.dp)
                                     )
                                 }
@@ -307,7 +317,7 @@ fun VideoCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -328,15 +338,16 @@ fun VideoCard(
                     }
                     Text(
                         text = detailText,
-                        color = Color(0xFF94A3B8),
-                        fontSize = 12.sp,
-                        maxLines = 1
+                        color = cs.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
 
                     if (progress > 0f) {
                         Text(
-                            text = "${(progress * 100).toInt()}% ditonton",
-                            color = Color(0xFF38BDF8),
+                            text = "${(progress * 100).toInt()}%",
+                            color = BrightBlue,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         )

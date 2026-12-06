@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,12 +19,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -31,6 +33,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,10 +53,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.local.entity.MediaItemEntity
-import com.example.util.NaturalOrderComparator
-import com.example.util.VideoThumbnailView
 import com.example.data.local.entity.WatchPositionEntity
 import com.example.ui.components.formatTime
+import com.example.ui.theme.BrightBlue
+import com.example.ui.theme.DarkNavy
+import com.example.ui.theme.DeepBlack
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.PureWhite
+import com.example.util.NaturalOrderComparator
+import com.example.util.VideoThumbnailView
 
 @Composable
 fun TvSeriesDetailScreen(
@@ -86,19 +94,28 @@ fun TvSeriesDetailScreen(
             }
     }
 
+    val primaryEpisodeToPlay = remember(episodesInSeason, watchPositions) {
+        episodesInSeason.firstOrNull { ep ->
+            val pos = watchPositions[ep.id]
+            pos != null && !pos.isCompleted && pos.positionMs > 5000L
+        } ?: episodesInSeason.firstOrNull()
+    }
+
     val sampleEpisode = episodes.firstOrNull()
+    val totalDurationMs = remember(episodes) { episodes.sumOf { it.durationMs } }
+    val cs = MaterialTheme.colorScheme
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF090D16))
+            .background(cs.background)
             .testTag("series_detail_root")
     ) {
         // Hero Header
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(240.dp)
+                .height(248.dp)
         ) {
             if (!sampleEpisode?.thumbnailUri.isNullOrBlank()) {
                 AsyncImage(
@@ -111,13 +128,13 @@ fun TvSeriesDetailScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFF1E293B)),
+                        .background(cs.surface),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Tv,
                         contentDescription = null,
-                        tint = Color(0x33FFFFFF),
+                        tint = cs.onSurfaceVariant.copy(alpha = 0.35f),
                         modifier = Modifier.size(64.dp)
                     )
                 }
@@ -130,26 +147,29 @@ fun TvSeriesDetailScreen(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                Color(0x99000000),
-                                Color(0x33000000),
-                                Color(0xFF090D16)
+                                Color(0x99090B10),
+                                Color(0x33090B10),
+                                cs.background
                             )
                         )
                     )
             )
 
-            // Back Button
+            // Rounded-Rectangle Back Button
             IconButton(
                 onClick = onBack,
                 modifier = Modifier
-                    .padding(top = 16.dp, start = 12.dp)
-                    .background(Color(0x66000000), CircleShape)
+                    .padding(top = 14.dp, start = 16.dp)
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(DarkNavy.copy(alpha = 0.85f))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(12.dp))
                     .testTag("btn_series_back")
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Kembali",
-                    tint = Color.White
+                    tint = PureWhite
                 )
             }
 
@@ -157,35 +177,85 @@ fun TvSeriesDetailScreen(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
+                    .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .background(Color(0xFF0284C7), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(ElectricBlue)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = "SERIAL TELEVISI",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
+                        color = PureWhite,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.5.sp
                     )
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
                     text = seriesName,
-                    color = Color.White,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    color = cs.onBackground,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
 
+                Spacer(modifier = Modifier.height(2.dp))
+
+                val summaryMeta = buildString {
+                    append("${seasons.size} Musim • ${episodes.size} Episode")
+                    if (totalDurationMs > 0L) {
+                        append(" • ${formatTime(totalDurationMs)}")
+                    }
+                }
                 Text(
-                    text = "${seasons.size} Musim • ${episodes.size} Total Episode • Pemindaian Pustaka Otomatis",
-                    color = Color(0xFF94A3B8),
+                    text = summaryMeta,
+                    color = cs.onSurfaceVariant,
                     fontSize = 12.sp
                 )
+            }
+        }
+
+        // Prominent Electric Blue Primary Play Button
+        if (primaryEpisodeToPlay != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
+            ) {
+                Button(
+                    onClick = { onPlayEpisode(primaryEpisodeToPlay) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ElectricBlue,
+                        contentColor = PureWhite
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("btn_series_play_primary")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    val epLabel = primaryEpisodeToPlay.episodeNumber?.let { "Episode $it" } ?: primaryEpisodeToPlay.title
+                    Text(
+                        text = "Putar $epLabel",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
@@ -199,12 +269,19 @@ fun TvSeriesDetailScreen(
                     FilterChip(
                         selected = selectedSeason == season,
                         onClick = { selectedSeason = season },
-                        label = { Text("Musim $season") },
+                        label = { Text("Musim $season", fontWeight = FontWeight.SemiBold) },
+                        shape = RoundedCornerShape(10.dp),
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF0284C7),
-                            selectedLabelColor = Color.White,
-                            containerColor = Color(0xFF1E293B),
-                            labelColor = Color(0xFF94A3B8)
+                            selectedContainerColor = ElectricBlue,
+                            selectedLabelColor = PureWhite,
+                            containerColor = cs.surface,
+                            labelColor = cs.onSurfaceVariant
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selectedSeason == season,
+                            borderColor = cs.outlineVariant,
+                            selectedBorderColor = ElectricBlue
                         )
                     )
                 }
@@ -213,8 +290,8 @@ fun TvSeriesDetailScreen(
 
         // Episodes List
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
             items(episodesInSeason, key = { it.id }) { ep ->
@@ -224,44 +301,45 @@ fun TvSeriesDetailScreen(
                 } else 0f
 
                 Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    border = BorderStroke(1.dp, cs.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable { onPlayEpisode(ep) }
                         .testTag("episode_item_${ep.id}")
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(10.dp),
+                            .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Thumbnail Preview
                         Box(
                             modifier = Modifier
-                                .size(width = 100.dp, height = 62.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF0F172A))
+                                .size(width = 104.dp, height = 62.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(DeepBlack)
                         ) {
                             VideoThumbnailView(
                                 uriString = if (!ep.thumbnailUri.isNullOrBlank()) ep.thumbnailUri else ep.fileUri,
                                 modifier = Modifier.fillMaxSize(),
                                 placeholderIcon = Icons.Default.PlayArrow,
-                                targetWidth = 160,
+                                targetWidth = 180,
                                 targetHeight = 100
                             )
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.Center)
-                                    .background(Color(0x990284C7), CircleShape)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ElectricBlue.copy(alpha = 0.90f))
                                     .padding(6.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.PlayArrow,
                                     contentDescription = "Putar",
-                                    tint = Color.White,
+                                    tint = PureWhite,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -272,8 +350,8 @@ fun TvSeriesDetailScreen(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
                                         .fillMaxWidth()
-                                        .height(2.dp),
-                                    color = Color(0xFF38BDF8),
+                                        .height(2.5.dp),
+                                    color = BrightBlue,
                                     trackColor = Color(0x66000000)
                                 )
                             }
@@ -281,41 +359,47 @@ fun TvSeriesDetailScreen(
 
                         Spacer(modifier = Modifier.width(12.dp))
 
-                        // Episode Meta
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Episode ${ep.episodeNumber ?: 1}: ${ep.episodeTitle ?: ep.title}",
-                                color = Color.White,
+                                color = cs.onSurface,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
 
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
 
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = ep.format,
-                                    color = Color(0xFF38BDF8),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(text = "•", color = Color(0xFF64748B), fontSize = 10.sp)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(ElectricBlue.copy(alpha = 0.16f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = ep.format,
+                                        color = BrightBlue,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                                 Text(
                                     text = if (ep.durationMs > 0) formatTime(ep.durationMs) else "HD",
-                                    color = Color(0xFF94A3B8),
+                                    color = cs.onSurfaceVariant,
                                     fontSize = 11.sp
                                 )
                                 if (progress > 0f) {
-                                    Text(text = "•", color = Color(0xFF64748B), fontSize = 10.sp)
+                                    Text(text = "•", color = cs.onSurfaceVariant, fontSize = 10.sp)
                                     Text(
-                                        text = "${(progress * 100).toInt()}% ditonton",
-                                        color = Color(0xFF38BDF8),
-                                        fontSize = 11.sp
+                                        text = "${(progress * 100).toInt()}%",
+                                        color = BrightBlue,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                             }

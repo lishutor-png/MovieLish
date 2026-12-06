@@ -1,61 +1,80 @@
 package com.example.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import com.example.ui.NightModeOption
 
 private val CinemaDarkColorScheme = darkColorScheme(
-    primary = CinemaPrimary,
-    onPrimary = Color.Black,
-    primaryContainer = CinemaPrimaryDark,
-    onPrimaryContainer = Color.White,
-    secondary = CinemaSecondary,
-    onSecondary = Color.White,
-    tertiary = CinemaAccent,
-    background = DarkBackground,
-    onBackground = Color(0xFFF1F5F9),
-    surface = DarkSurface,
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = DarkSurfaceVariant,
-    onSurfaceVariant = Color(0xFF94A3B8)
+    primary = BrightBlue,
+    onPrimary = PureWhite,
+    primaryContainer = ElectricBlue,
+    onPrimaryContainer = PureWhite,
+    secondary = SoftBlue,
+    onSecondary = Color(0xFF091330),
+    secondaryContainer = CobaltContainerDark,
+    onSecondaryContainer = Color(0xFFE4ECFF),
+    tertiary = ElectricBlue,
+    onTertiary = PureWhite,
+    background = DeepBlack,
+    onBackground = PureWhite,
+    surface = DarkNavy,
+    onSurface = PureWhite,
+    surfaceVariant = DarkNavyElevated,
+    onSurfaceVariant = SoftGray,
+    outline = DarkBorder,
+    outlineVariant = Color(0xFF1D2638),
+    error = CinemaDanger,
+    onError = PureWhite
 )
 
 private val AmoledDarkColorScheme = darkColorScheme(
-    primary = CinemaPrimary,
-    onPrimary = Color.Black,
-    primaryContainer = Color(0xFF0284C7),
-    onPrimaryContainer = Color.White,
-    secondary = CinemaSecondary,
-    onSecondary = Color.White,
-    tertiary = CinemaAccent,
+    primary = BrightBlue,
+    onPrimary = PureWhite,
+    primaryContainer = ElectricBlue,
+    onPrimaryContainer = PureWhite,
+    secondary = SoftBlue,
+    onSecondary = Color(0xFF091330),
+    secondaryContainer = CobaltContainerDark,
+    onSecondaryContainer = Color(0xFFE4ECFF),
+    tertiary = ElectricBlue,
+    onTertiary = PureWhite,
     background = AmoledBackground,
-    onBackground = Color(0xFFF1F5F9),
+    onBackground = PureWhite,
     surface = AmoledSurface,
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF0F172A),
-    onSurfaceVariant = Color(0xFF94A3B8)
+    onSurface = PureWhite,
+    surfaceVariant = AmoledSurfaceVariant,
+    onSurfaceVariant = SoftGray,
+    outline = DarkBorder,
+    outlineVariant = Color(0xFF1A2233),
+    error = CinemaDanger,
+    onError = PureWhite
 )
 
 private val CinemaLightColorScheme = lightColorScheme(
-    primary = LightPrimary,
+    primary = CobaltBrand,
     onPrimary = Color.White,
-    secondary = CinemaSecondary,
+    primaryContainer = CobaltContainerLight,
+    onPrimaryContainer = Color(0xFF0E2666),
+    secondary = CobaltDeep,
     onSecondary = Color.White,
-    tertiary = CinemaAccent,
+    secondaryContainer = Color(0xFFE7EEFA),
+    onSecondaryContainer = Color(0xFF162C66),
+    tertiary = CinemaAmber,
+    onTertiary = Color.White,
     background = LightBackground,
-    onBackground = Color(0xFF0F172A),
+    onBackground = LightOnSurface,
     surface = LightSurface,
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFE2E8F0),
-    onSurfaceVariant = Color(0xFF475569)
+    onSurface = LightOnSurface,
+    surfaceVariant = LightSurfaceVariant,
+    onSurfaceVariant = LightOnSurfaceVariant,
+    outline = LightOutline,
+    outlineVariant = Color(0xFFE1E8F5),
+    error = CinemaDanger,
+    onError = Color.White
 )
 
 @Composable

@@ -1,10 +1,11 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,19 +13,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -36,20 +39,26 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Snackbar
@@ -67,6 +76,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,9 +91,16 @@ import com.example.ui.components.ContinueWatchingSection
 import com.example.ui.components.FolderCard
 import com.example.ui.components.MoviLishCinemaLogo
 import com.example.ui.components.TvSeriesCard
-import com.example.ui.components.VideoCard
+import com.example.ui.components.VideoDetailBottomSheet
 import com.example.ui.components.VideoListItem
+import com.example.ui.components.formatTime
+import com.example.ui.theme.BrightBlue
+import com.example.ui.theme.CinemaDanger
+import com.example.ui.theme.DeepBlack
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.PureWhite
 import com.example.util.NaturalOrderComparator
+import com.example.util.VideoThumbnailView
 
 enum class VideoSortOrder(val label: String) {
     LATEST("Terbaru"),
@@ -127,6 +144,7 @@ fun HomeScreen(
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     var itemToRename by remember { mutableStateOf<MediaItemEntity?>(null) }
     var renameInputText by remember { mutableStateOf("") }
+    var itemToInspectDetail by remember { mutableStateOf<MediaItemEntity?>(null) }
 
     // Intercept back button when in multi-select mode or inside a folder
     BackHandler(enabled = isMultiSelectMode || selectedFolder != null) {
@@ -225,10 +243,18 @@ fun HomeScreen(
             }
     }
 
+    // Spotlight item from existing library (top continue watching or latest added)
+    val spotlightItem = remember(inProgressItems, mediaList) {
+        inProgressItems.firstOrNull()?.first ?: mediaList.maxByOrNull { it.dateAdded }
+    }
+
+    val cs = MaterialTheme.colorScheme
+    val actionShape = RoundedCornerShape(12.dp)
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(if (nightMode == NightModeOption.AMOLED_BLACK) Color.Black else Color(0xFF090D16))
+            .background(if (nightMode == NightModeOption.AMOLED_BLACK) Color.Black else cs.background)
             .testTag("home_screen_root")
     ) {
         // App Header (or Multi-Select Action Mode Header or Folder Breadcrumb Header)
@@ -236,7 +262,7 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF0F172A))
+                    .background(cs.surface)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -247,24 +273,31 @@ fun HomeScreen(
                             isMultiSelectMode = false
                             selectedMediaIds = emptySet()
                         },
-                        modifier = Modifier.testTag("btn_close_multi_select")
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(actionShape)
+                            .background(cs.surfaceVariant)
+                            .testTag("btn_close_multi_select")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Batal Pilihan",
-                            tint = Color.White
+                            tint = cs.onSurface
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = "${selectedMediaIds.size} dipilih",
-                        color = Color.White,
+                        color = cs.onSurface,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     TextButton(
                         onClick = {
                             val allIds = if (selectedFolder != null) {
@@ -278,11 +311,12 @@ fun HomeScreen(
                                 allIds
                             }
                         },
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.testTag("btn_select_all_toggle")
                     ) {
                         Text(
                             text = if (selectedMediaIds.isNotEmpty()) "Batal Semua" else "Pilih Semua",
-                            color = Color(0xFF38BDF8),
+                            color = BrightBlue,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -295,12 +329,18 @@ fun HomeScreen(
                             }
                         },
                         enabled = selectedMediaIds.isNotEmpty(),
-                        modifier = Modifier.testTag("btn_batch_delete")
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(actionShape)
+                            .background(
+                                if (selectedMediaIds.isNotEmpty()) CinemaDanger.copy(alpha = 0.14f) else cs.surfaceVariant
+                            )
+                            .testTag("btn_batch_delete")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Delete,
                             contentDescription = "Hapus Video Terpilih",
-                            tint = if (selectedMediaIds.isNotEmpty()) Color(0xFFEF4444) else Color(0xFF64748B)
+                            tint = if (selectedMediaIds.isNotEmpty()) CinemaDanger else cs.onSurfaceVariant
                         )
                     }
                 }
@@ -313,30 +353,37 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MoviLishCinemaLogo(
-                            size = 38.dp,
-                            modifier = Modifier.clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onTriggerVault
-                            )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    MoviLishCinemaLogo(
+                        size = 42.dp,
+                        modifier = Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onTriggerVault
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
                         Text(
-                            text = "MoviLish",
-                            fontSize = 22.sp,
+                            text = "Movie Lish",
+                            style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                            letterSpacing = 0.5.sp
+                            color = cs.onBackground,
+                            letterSpacing = 0.2.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Pemutar Video Sinema",
+                            fontSize = 11.sp,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text(
-                        text = "Pemutar Video Sinema & Serial Cerdas",
-                        fontSize = 11.sp,
-                        color = Color(0xFF94A3B8)
-                    )
                 }
 
                 Row(
@@ -347,14 +394,17 @@ fun HomeScreen(
                     IconButton(
                         onClick = { isMultiSelectMode = true },
                         modifier = Modifier
-                            .background(Color(0xFF1E293B), CircleShape)
+                            .size(42.dp)
+                            .clip(actionShape)
+                            .background(cs.surface)
+                            .border(1.dp, cs.outlineVariant, actionShape)
                             .testTag("btn_enter_selection_mode")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Checklist,
                             contentDescription = "Pilih Beberapa Video",
-                            tint = Color(0xFF38BDF8),
-                            modifier = Modifier.size(20.dp)
+                            tint = cs.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
 
@@ -362,15 +412,17 @@ fun HomeScreen(
                     IconButton(
                         onClick = onPickVideo,
                         modifier = Modifier
-                            .background(Color(0x2238BDF8), CircleShape)
-                            .border(1.dp, Color(0x4438BDF8), CircleShape)
+                            .size(42.dp)
+                            .clip(actionShape)
+                            .background(ElectricBlue.copy(alpha = 0.14f))
+                            .border(1.dp, ElectricBlue.copy(alpha = 0.35f), actionShape)
                             .testTag("btn_pick_file")
                     ) {
                         Icon(
                             imageVector = Icons.Default.FolderOpen,
                             contentDescription = "Buka File Video",
-                            tint = Color(0xFF38BDF8),
-                            modifier = Modifier.size(20.dp)
+                            tint = BrightBlue,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
 
@@ -378,22 +430,24 @@ fun HomeScreen(
                     IconButton(
                         onClick = onScanDevice,
                         modifier = Modifier
-                            .background(Color(0x2238BDF8), CircleShape)
-                            .border(1.dp, Color(0x4438BDF8), CircleShape)
+                            .size(42.dp)
+                            .clip(actionShape)
+                            .background(ElectricBlue.copy(alpha = 0.14f))
+                            .border(1.dp, ElectricBlue.copy(alpha = 0.35f), actionShape)
                             .testTag("btn_scan_device")
                     ) {
                         if (isScanning) {
                             CircularProgressIndicator(
-                                color = Color(0xFF38BDF8),
-                                modifier = Modifier.size(20.dp),
+                                color = BrightBlue,
+                                modifier = Modifier.size(18.dp),
                                 strokeWidth = 2.dp
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Default.AutoAwesome,
                                 contentDescription = "Pindai Media HP",
-                                tint = Color(0xFF38BDF8),
-                                modifier = Modifier.size(20.dp)
+                                tint = BrightBlue,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
@@ -402,14 +456,17 @@ fun HomeScreen(
                     IconButton(
                         onClick = onToggleNightMode,
                         modifier = Modifier
-                            .background(Color(0xFF1E293B), CircleShape)
+                            .size(42.dp)
+                            .clip(actionShape)
+                            .background(cs.surface)
+                            .border(1.dp, cs.outlineVariant, actionShape)
                             .testTag("btn_toggle_night_mode")
                     ) {
                         Icon(
                             imageVector = if (nightMode == NightModeOption.LIGHT) Icons.Default.LightMode else Icons.Default.DarkMode,
                             contentDescription = "Ganti Mode Malam",
-                            tint = if (nightMode == NightModeOption.LIGHT) Color(0xFFFBBF24) else Color(0xFF38BDF8),
-                            modifier = Modifier.size(20.dp)
+                            tint = BrightBlue,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
@@ -419,7 +476,7 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -430,93 +487,97 @@ fun HomeScreen(
                     IconButton(
                         onClick = { onSelectFolder(null) },
                         modifier = Modifier
-                            .size(44.dp)
-                            .background(Color(0xFF1E293B), CircleShape)
-                            .border(1.dp, Color(0x4438BDF8), CircleShape)
+                            .size(42.dp)
+                            .clip(actionShape)
+                            .background(cs.surface)
+                            .border(1.dp, cs.outlineVariant, actionShape)
                             .testTag("btn_back_to_folders")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Kembali ke Daftar Folder",
-                            tint = Color(0xFF38BDF8),
-                            modifier = Modifier.size(22.dp)
+                            tint = cs.onSurface,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
                     Spacer(modifier = Modifier.width(12.dp))
 
-                    Column {
+                    Column(modifier = Modifier.padding(end = 8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.Folder,
                                 contentDescription = null,
-                                tint = Color(0xFF38BDF8),
-                                modifier = Modifier.size(18.dp)
+                                tint = BrightBlue,
+                                modifier = Modifier.size(17.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = selectedFolder,
-                                fontSize = 17.sp,
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = cs.onBackground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         Text(
-                            text = "${currentFolderItems.size} video • Ketuk untuk memutar",
+                            text = "${currentFolderItems.size} video dalam folder",
                             fontSize = 11.sp,
-                            color = Color(0xFF94A3B8)
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // Enter Multi-Selection Mode inside folder
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IconButton(
                         onClick = { isMultiSelectMode = true },
                         modifier = Modifier
-                            .size(40.dp)
-                            .background(Color(0xFF1E293B), CircleShape)
+                            .size(42.dp)
+                            .clip(actionShape)
+                            .background(cs.surface)
+                            .border(1.dp, cs.outlineVariant, actionShape)
                             .testTag("btn_enter_selection_mode_folder")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Checklist,
                             contentDescription = "Pilih Video",
-                            tint = Color(0xFF38BDF8),
+                            tint = cs.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                     }
 
-                    // Pick Video
                     IconButton(
                         onClick = onPickVideo,
                         modifier = Modifier
-                            .size(40.dp)
-                            .background(Color(0x2238BDF8), CircleShape)
-                            .border(1.dp, Color(0x4438BDF8), CircleShape)
+                            .size(42.dp)
+                            .clip(actionShape)
+                            .background(ElectricBlue.copy(alpha = 0.14f))
+                            .border(1.dp, ElectricBlue.copy(alpha = 0.35f), actionShape)
                             .testTag("btn_pick_file_folder")
                     ) {
                         Icon(
                             imageVector = Icons.Default.FolderOpen,
                             contentDescription = "Buka File Video",
-                            tint = Color(0xFF38BDF8),
+                            tint = BrightBlue,
                             modifier = Modifier.size(18.dp)
                         )
                     }
 
-                    // Night Mode Toggle
                     IconButton(
                         onClick = onToggleNightMode,
                         modifier = Modifier
-                            .size(40.dp)
-                            .background(Color(0xFF1E293B), CircleShape)
+                            .size(42.dp)
+                            .clip(actionShape)
+                            .background(cs.surface)
+                            .border(1.dp, cs.outlineVariant, actionShape)
                             .testTag("btn_toggle_night_mode_folder")
                     ) {
                         Icon(
                             imageVector = if (nightMode == NightModeOption.LIGHT) Icons.Default.LightMode else Icons.Default.DarkMode,
                             contentDescription = "Ganti Mode Malam",
-                            tint = if (nightMode == NightModeOption.LIGHT) Color(0xFFFBBF24) else Color(0xFF38BDF8),
+                            tint = BrightBlue,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -529,11 +590,12 @@ fun HomeScreen(
             Snackbar(
                 action = {
                     TextButton(onClick = onClearScanMessage) {
-                        Text("OK", color = Color(0xFF38BDF8))
+                        Text("OK", color = BrightBlue, fontWeight = FontWeight.Bold)
                     }
                 },
-                containerColor = Color(0xFF1E293B),
-                contentColor = Color.White,
+                containerColor = cs.surface,
+                contentColor = cs.onSurface,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
             ) {
                 Text(scanMessage, fontSize = 13.sp)
@@ -546,30 +608,33 @@ fun HomeScreen(
             onValueChange = onSearchChange,
             placeholder = {
                 Text(
-                    text = if (selectedFolder != null) "Cari video di folder $selectedFolder..." else "Cari folder atau judul video...",
-                    color = Color(0xFF64748B),
-                    fontSize = 14.sp
+                    text = if (selectedFolder != null) "Cari video di folder $selectedFolder..." else "Cari folder atau judul film...",
+                    color = cs.onSurfaceVariant,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             },
             leadingIcon = {
-                Icon(Icons.Default.Search, contentDescription = "Cari", tint = Color(0xFF94A3B8))
+                Icon(Icons.Default.Search, contentDescription = "Cari", tint = cs.onSurfaceVariant)
             },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
                     IconButton(onClick = { onSearchChange("") }) {
-                        Icon(Icons.Default.Clear, contentDescription = "Hapus", tint = Color(0xFF94A3B8))
+                        Icon(Icons.Default.Clear, contentDescription = "Hapus", tint = cs.onSurfaceVariant)
                     }
                 }
             },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Color(0xFF0F172A),
-                unfocusedContainerColor = Color(0xFF0F172A),
-                focusedBorderColor = Color(0xFF0284C7),
-                unfocusedBorderColor = Color(0xFF1E293B),
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White
+                focusedContainerColor = cs.surface,
+                unfocusedContainerColor = cs.surface,
+                focusedBorderColor = BrightBlue,
+                unfocusedBorderColor = cs.outlineVariant,
+                focusedTextColor = cs.onSurface,
+                unfocusedTextColor = cs.onSurface,
+                cursorColor = BrightBlue
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -577,11 +642,10 @@ fun HomeScreen(
                 .testTag("search_bar")
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         // Mode and Filter Bar
         if (selectedFolder == null) {
-            // View Mode Switcher: Berdasarkan Folder (Default) vs Semua Video Langsung
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -590,13 +654,13 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${folderGroups.size} Folder Video HP",
+                    text = "${folderGroups.size} Folder Video",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF94A3B8)
+                    color = cs.onSurfaceVariant
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = viewMode == ViewMode.FOLDERS,
                         onClick = { onViewModeChange(ViewMode.FOLDERS) },
@@ -607,14 +671,21 @@ fun HomeScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        label = { Text("Folder HP", fontSize = 12.sp) },
+                        label = { Text("Folder HP", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                        shape = RoundedCornerShape(10.dp),
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF0284C7),
-                            selectedLabelColor = Color.White,
-                            selectedLeadingIconColor = Color.White,
-                            containerColor = Color(0xFF1E293B),
-                            labelColor = Color(0xFF94A3B8),
-                            iconColor = Color(0xFF94A3B8)
+                            selectedContainerColor = ElectricBlue,
+                            selectedLabelColor = PureWhite,
+                            selectedLeadingIconColor = PureWhite,
+                            containerColor = cs.surface,
+                            labelColor = cs.onSurfaceVariant,
+                            iconColor = cs.onSurfaceVariant
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = viewMode == ViewMode.FOLDERS,
+                            borderColor = cs.outlineVariant,
+                            selectedBorderColor = ElectricBlue
                         ),
                         modifier = Modifier.testTag("mode_folders")
                     )
@@ -629,14 +700,21 @@ fun HomeScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        label = { Text("Semua Video", fontSize = 12.sp) },
+                        label = { Text("Semua Video", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                        shape = RoundedCornerShape(10.dp),
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF0284C7),
-                            selectedLabelColor = Color.White,
-                            selectedLeadingIconColor = Color.White,
-                            containerColor = Color(0xFF1E293B),
-                            labelColor = Color(0xFF94A3B8),
-                            iconColor = Color(0xFF94A3B8)
+                            selectedContainerColor = ElectricBlue,
+                            selectedLabelColor = PureWhite,
+                            selectedLeadingIconColor = PureWhite,
+                            containerColor = cs.surface,
+                            labelColor = cs.onSurfaceVariant,
+                            iconColor = cs.onSurfaceVariant
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = viewMode == ViewMode.ALL_VIDEOS,
+                            borderColor = cs.outlineVariant,
+                            selectedBorderColor = ElectricBlue
                         ),
                         modifier = Modifier.testTag("mode_all_videos")
                     )
@@ -647,50 +725,69 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
+                FilterChip(
+                    selected = selectedFilter == LibraryFilter.ALL,
+                    onClick = { onFilterChange(LibraryFilter.ALL) },
+                    label = { Text("Semua (${currentFolderItems.size})", fontSize = 11.sp) },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = ElectricBlue,
+                        selectedLabelColor = PureWhite,
+                        containerColor = cs.surface,
+                        labelColor = cs.onSurfaceVariant
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
                         selected = selectedFilter == LibraryFilter.ALL,
-                        onClick = { onFilterChange(LibraryFilter.ALL) },
-                        label = { Text("Semua (${currentFolderItems.size})", fontSize = 11.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF0284C7),
-                            selectedLabelColor = Color.White,
-                            containerColor = Color(0xFF1E293B),
-                            labelColor = Color(0xFF94A3B8)
-                        ),
-                        modifier = Modifier.testTag("filter_folder_all")
-                    )
-                    FilterChip(
+                        borderColor = cs.outlineVariant,
+                        selectedBorderColor = ElectricBlue
+                    ),
+                    modifier = Modifier.testTag("filter_folder_all")
+                )
+                FilterChip(
+                    selected = selectedFilter == LibraryFilter.MOVIES,
+                    onClick = { onFilterChange(LibraryFilter.MOVIES) },
+                    label = { Text("Film (${currentFolderItems.count { it.mediaType == MediaType.MOVIE }})", fontSize = 11.sp) },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = ElectricBlue,
+                        selectedLabelColor = PureWhite,
+                        containerColor = cs.surface,
+                        labelColor = cs.onSurfaceVariant
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
                         selected = selectedFilter == LibraryFilter.MOVIES,
-                        onClick = { onFilterChange(LibraryFilter.MOVIES) },
-                        label = { Text("Film (${currentFolderItems.count { it.mediaType == MediaType.MOVIE }})", fontSize = 11.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF0284C7),
-                            selectedLabelColor = Color.White,
-                            containerColor = Color(0xFF1E293B),
-                            labelColor = Color(0xFF94A3B8)
-                        ),
-                        modifier = Modifier.testTag("filter_folder_movies")
-                    )
-                    FilterChip(
+                        borderColor = cs.outlineVariant,
+                        selectedBorderColor = ElectricBlue
+                    ),
+                    modifier = Modifier.testTag("filter_folder_movies")
+                )
+                FilterChip(
+                    selected = selectedFilter == LibraryFilter.TV_SERIES,
+                    onClick = { onFilterChange(LibraryFilter.TV_SERIES) },
+                    label = { Text("Serial (${currentFolderItems.count { it.mediaType == MediaType.TV_SERIES }})", fontSize = 11.sp) },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = ElectricBlue,
+                        selectedLabelColor = PureWhite,
+                        containerColor = cs.surface,
+                        labelColor = cs.onSurfaceVariant
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
                         selected = selectedFilter == LibraryFilter.TV_SERIES,
-                        onClick = { onFilterChange(LibraryFilter.TV_SERIES) },
-                        label = { Text("Serial (${currentFolderItems.count { it.mediaType == MediaType.TV_SERIES }})", fontSize = 11.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF0284C7),
-                            selectedLabelColor = Color.White,
-                            containerColor = Color(0xFF1E293B),
-                            labelColor = Color(0xFF94A3B8)
-                        ),
-                        modifier = Modifier.testTag("filter_folder_tv")
-                    )
-                }
+                        borderColor = cs.outlineVariant,
+                        selectedBorderColor = ElectricBlue
+                    ),
+                    modifier = Modifier.testTag("filter_folder_tv")
+                )
 
-                // Interactive Sort Order Pill
                 FilterChip(
                     selected = true,
                     onClick = {
@@ -704,29 +801,35 @@ fun HomeScreen(
                         Icon(
                             Icons.Default.Sort,
                             contentDescription = "Urutkan",
-                            tint = Color(0xFF38BDF8),
+                            tint = BrightBlue,
                             modifier = Modifier.size(15.dp)
                         )
                     },
-                    label = { Text(sortOrder.label, fontSize = 11.sp, color = Color(0xFF38BDF8)) },
+                    label = { Text(sortOrder.label, fontSize = 11.sp, color = BrightBlue, fontWeight = FontWeight.SemiBold) },
+                    shape = RoundedCornerShape(10.dp),
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0x2238BDF8),
-                        selectedLabelColor = Color(0xFF38BDF8)
+                        selectedContainerColor = ElectricBlue.copy(alpha = 0.14f),
+                        selectedLabelColor = BrightBlue
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = true,
+                        selectedBorderColor = ElectricBlue.copy(alpha = 0.4f)
                     ),
                     modifier = Modifier.testTag("btn_sort_order_folder")
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         // MAIN CONTENT AREA
         when {
-            // Case A: A Folder is Opened -> Show Videos inside that Folder as a spacious, readable List
+            // Case A: A Folder is Opened -> Show Videos inside that Folder
             selectedFolder != null -> {
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 90.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     if (currentFolderItems.isEmpty()) {
@@ -738,25 +841,35 @@ fun HomeScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(
-                                        Icons.Default.FolderOpen,
-                                        contentDescription = null,
-                                        tint = Color(0xFF64748B),
-                                        modifier = Modifier.size(48.dp)
-                                    )
-                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(cs.surface)
+                                            .border(1.dp, cs.outlineVariant, RoundedCornerShape(16.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Default.FolderOpen,
+                                            contentDescription = null,
+                                            tint = cs.onSurfaceVariant,
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(14.dp))
                                     Text(
                                         text = "Tidak ada video yang cocok di folder ini",
-                                        color = Color(0xFF94A3B8),
+                                        color = cs.onSurfaceVariant,
                                         fontSize = 14.sp
                                     )
-                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Spacer(modifier = Modifier.height(16.dp))
                                     Button(
                                         onClick = { onSelectFolder(null) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-                                        shape = RoundedCornerShape(10.dp)
+                                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.height(48.dp)
                                     ) {
-                                        Text("Kembali ke Daftar Folder")
+                                        Text("Kembali ke Daftar Folder", color = PureWhite, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -793,6 +906,9 @@ fun HomeScreen(
                                 onEditNameClick = {
                                     itemToRename = video
                                     renameInputText = video.title
+                                },
+                                onInfoClick = {
+                                    itemToInspectDetail = video
                                 }
                             )
                         }
@@ -800,16 +916,29 @@ fun HomeScreen(
                 }
             }
 
-            // Case B: In Folder Browsing Mode (Default view requested by user)
+            // Case B: Folder Browsing Mode
             viewMode == ViewMode.FOLDERS -> {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 160.dp),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 90.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 96.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    // Continue Watching header (if any video watched)
+                    // Featured Cinema Spotlight (only from existing media, when not searching)
+                    if (searchQuery.isBlank() && spotlightItem != null) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            FeaturedCinemaCard(
+                                media = spotlightItem,
+                                watchPosition = watchPositions[spotlightItem.id],
+                                isContinueWatching = inProgressItems.any { it.first.id == spotlightItem.id },
+                                onPlay = { onPlayMedia(spotlightItem) },
+                                onInspectDetail = { itemToInspectDetail = spotlightItem }
+                            )
+                        }
+                    }
+
+                    // Continue Watching carousel
                     if (searchQuery.isBlank() && inProgressItems.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             ContinueWatchingSection(
@@ -825,20 +954,20 @@ fun HomeScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 4.dp, bottom = 2.dp),
+                                .padding(top = 6.dp, bottom = 2.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Pilih Folder untuk Membuka Film",
-                                fontSize = 16.sp,
+                                text = "Koleksi Folder Video",
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = cs.onBackground
                             )
                             Text(
                                 text = "${filteredFolders.size} folder",
                                 fontSize = 12.sp,
-                                color = Color(0xFF94A3B8)
+                                color = cs.onSurfaceVariant
                             )
                         }
                     }
@@ -880,11 +1009,23 @@ fun HomeScreen(
 
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 160.dp),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 90.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 96.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    if (searchQuery.isBlank() && spotlightItem != null && selectedFilter == LibraryFilter.ALL) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            FeaturedCinemaCard(
+                                media = spotlightItem,
+                                watchPosition = watchPositions[spotlightItem.id],
+                                isContinueWatching = inProgressItems.any { it.first.id == spotlightItem.id },
+                                onPlay = { onPlayMedia(spotlightItem) },
+                                onInspectDetail = { itemToInspectDetail = spotlightItem }
+                            )
+                        }
+                    }
+
                     if (searchQuery.isBlank() && inProgressItems.isNotEmpty() && selectedFilter == LibraryFilter.ALL) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             ContinueWatchingSection(
@@ -900,20 +1041,20 @@ fun HomeScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 8.dp, bottom = 4.dp),
+                                    .padding(top = 6.dp, bottom = 2.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Serial Televisi Terkategori",
-                                    fontSize = 17.sp,
+                                    text = "Serial Televisi",
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = cs.onBackground
                                 )
                                 Text(
                                     text = "${tvSeriesGroups.size} judul",
                                     fontSize = 12.sp,
-                                    color = Color(0xFF94A3B8)
+                                    color = cs.onSurfaceVariant
                                 )
                             }
                         }
@@ -933,20 +1074,20 @@ fun HomeScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 12.dp, bottom = 4.dp),
+                                    .padding(top = 8.dp, bottom = 2.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "Koleksi Film",
-                                    fontSize = 17.sp,
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = cs.onBackground
                                 )
                                 Text(
                                     text = "${standaloneMovies.size} film",
                                     fontSize = 12.sp,
-                                    color = Color(0xFF94A3B8)
+                                    color = cs.onSurfaceVariant
                                 )
                             }
                         }
@@ -982,6 +1123,9 @@ fun HomeScreen(
                                 onEditNameClick = {
                                     itemToRename = movie
                                     renameInputText = movie.title
+                                },
+                                onInfoClick = {
+                                    itemToInspectDetail = movie
                                 }
                             )
                         }
@@ -1003,18 +1147,39 @@ fun HomeScreen(
         }
     }
 
+    // Video Detail Bottom Sheet
+    if (itemToInspectDetail != null) {
+        val target = itemToInspectDetail!!
+        VideoDetailBottomSheet(
+            media = target,
+            watchPosition = watchPositions[target.id],
+            onPlay = { onPlayMedia(target) },
+            onRename = {
+                itemToRename = target
+                renameInputText = target.title
+            },
+            onDelete = {
+                itemToDeleteSingle = target
+            },
+            onDismiss = { itemToInspectDetail = null }
+        )
+    }
+
     // Single Video Delete Dialog
     if (itemToDeleteSingle != null) {
         val target = itemToDeleteSingle
         AlertDialog(
             onDismissRequest = { itemToDeleteSingle = null },
+            shape = RoundedCornerShape(18.dp),
             title = {
-                Text("Hapus Video dari HP?", fontWeight = FontWeight.Bold, color = Color.White)
+                Text("Hapus Video dari HP?", fontWeight = FontWeight.Bold, color = cs.onSurface)
             },
             text = {
                 Text(
                     "Apakah Anda yakin ingin menghapus '${target?.title}'? File video ini akan dihapus permanen dari memori HP dan pustaka video.",
-                    color = Color(0xFFCBD5E1)
+                    color = cs.onSurfaceVariant,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
                 )
             },
             confirmButton = {
@@ -1025,18 +1190,22 @@ fun HomeScreen(
                             onDeleteSingleMedia(target)
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = CinemaDanger),
                     modifier = Modifier.testTag("btn_confirm_delete_single")
                 ) {
-                    Text("Hapus Permanen", color = Color.White)
+                    Text("Hapus Permanen", color = PureWhite, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { itemToDeleteSingle = null }) {
-                    Text("Batal", color = Color(0xFF94A3B8))
+                TextButton(
+                    onClick = { itemToDeleteSingle = null },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Batal", color = cs.onSurfaceVariant)
                 }
             },
-            containerColor = Color(0xFF1E293B)
+            containerColor = cs.surface
         )
     }
 
@@ -1045,13 +1214,16 @@ fun HomeScreen(
         val count = selectedMediaIds.size
         AlertDialog(
             onDismissRequest = { showBatchDeleteConfirm = false },
+            shape = RoundedCornerShape(18.dp),
             title = {
-                Text("Hapus $count Video dari HP?", fontWeight = FontWeight.Bold, color = Color.White)
+                Text("Hapus $count Video dari HP?", fontWeight = FontWeight.Bold, color = cs.onSurface)
             },
             text = {
                 Text(
                     "Apakah Anda yakin ingin menghapus $count video yang dipilih secara permanen dari memori HP?",
-                    color = Color(0xFFCBD5E1)
+                    color = cs.onSurfaceVariant,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
                 )
             },
             confirmButton = {
@@ -1063,18 +1235,22 @@ fun HomeScreen(
                         showBatchDeleteConfirm = false
                         onDeleteMultipleMedia(targets)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = CinemaDanger),
                     modifier = Modifier.testTag("btn_confirm_batch_delete")
                 ) {
-                    Text("Hapus Permanen ($count)", color = Color.White)
+                    Text("Hapus Permanen ($count)", color = PureWhite, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showBatchDeleteConfirm = false }) {
-                    Text("Batal", color = Color(0xFF94A3B8))
+                TextButton(
+                    onClick = { showBatchDeleteConfirm = false },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Batal", color = cs.onSurfaceVariant)
                 }
             },
-            containerColor = Color(0xFF1E293B)
+            containerColor = cs.surface
         )
     }
 
@@ -1083,15 +1259,17 @@ fun HomeScreen(
         val target = itemToRename!!
         AlertDialog(
             onDismissRequest = { itemToRename = null },
+            shape = RoundedCornerShape(18.dp),
             title = {
-                Text("Ubah Nama Video", fontWeight = FontWeight.Bold, color = Color.White)
+                Text("Ubah Nama Video", fontWeight = FontWeight.Bold, color = cs.onSurface)
             },
             text = {
                 Column {
                     Text(
                         "Masukkan nama baru untuk file video ini (berkas fisik di memori HP akan ikut diganti):",
-                        color = Color(0xFFCBD5E1),
-                        fontSize = 13.sp
+                        color = cs.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedTextField(
@@ -1100,13 +1278,13 @@ fun HomeScreen(
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color(0xFF0F172A),
-                            unfocusedContainerColor = Color(0xFF0F172A),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFF38BDF8),
-                            unfocusedBorderColor = Color(0xFF475569),
-                            cursorColor = Color(0xFF38BDF8)
+                            focusedContainerColor = cs.surfaceVariant,
+                            unfocusedContainerColor = cs.surfaceVariant,
+                            focusedTextColor = cs.onSurface,
+                            unfocusedTextColor = cs.onSurface,
+                            focusedBorderColor = BrightBlue,
+                            unfocusedBorderColor = cs.outlineVariant,
+                            cursorColor = BrightBlue
                         ),
                         trailingIcon = {
                             if (renameInputText.isNotEmpty()) {
@@ -1114,7 +1292,7 @@ fun HomeScreen(
                                     Icon(
                                         Icons.Default.Close,
                                         contentDescription = "Hapus teks",
-                                        tint = Color(0xFF94A3B8),
+                                        tint = cs.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -1136,19 +1314,204 @@ fun HomeScreen(
                         itemToRename = null
                     },
                     enabled = renameInputText.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
                     modifier = Modifier.testTag("btn_confirm_rename")
                 ) {
-                    Text("Simpan", color = Color.White)
+                    Text("Simpan", color = PureWhite, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { itemToRename = null }) {
-                    Text("Batal", color = Color(0xFF94A3B8))
+                TextButton(
+                    onClick = { itemToRename = null },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Batal", color = cs.onSurfaceVariant)
                 }
             },
-            containerColor = Color(0xFF1E293B)
+            containerColor = cs.surface
         )
+    }
+}
+
+@Composable
+private fun FeaturedCinemaCard(
+    media: MediaItemEntity,
+    watchPosition: WatchPositionEntity?,
+    isContinueWatching: Boolean,
+    onPlay: () -> Unit,
+    onInspectDetail: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val progress = if (watchPosition != null && watchPosition.durationMs > 0) {
+        (watchPosition.positionMs.toFloat() / watchPosition.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = cs.surface),
+        border = BorderStroke(1.dp, cs.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onPlay)
+            .testTag("featured_spotlight_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9.2f)
+                .background(DeepBlack)
+        ) {
+            VideoThumbnailView(
+                uriString = if (!media.thumbnailUri.isNullOrBlank()) media.thumbnailUri else media.fileUri,
+                modifier = Modifier.fillMaxSize(),
+                placeholderIcon = Icons.Default.Movie,
+                targetWidth = 480,
+                targetHeight = 270
+            )
+
+            // Clean Cinematic Scrim
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color(0x44090B10),
+                                0.45f to Color(0x66090B10),
+                                1.0f to Color(0xF0090B10)
+                            )
+                        )
+                    )
+            )
+
+            // Top Badge
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(14.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(ElectricBlue)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (isContinueWatching) "LANJUTKAN MENONTON" else "TERBARU DI PUSTAKA",
+                    color = PureWhite,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp
+                )
+            }
+
+            // Bottom Overlay Information & CTA
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(16.dp)
+            ) {
+                Text(
+                    text = media.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = PureWhite,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                val meta = buildString {
+                    append(media.format)
+                    if (media.durationMs > 0) {
+                        append(" • ${formatTime(media.durationMs)}")
+                    }
+                    if (media.folderName.isNotBlank()) {
+                        append(" • ${media.folderName}")
+                    }
+                }
+                Text(
+                    text = meta,
+                    color = Color(0xFFD0D6E2),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (progress > 0f) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                        color = BrightBlue,
+                        trackColor = Color(0x44FFFFFF)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onPlay,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ElectricBlue,
+                            contentColor = PureWhite
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(44.dp)
+                            .testTag("btn_featured_play")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isContinueWatching) "Lanjutkan" else "Putar Sekarang",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onInspectDetail,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color(0x55FFFFFF)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color(0x66111722),
+                            contentColor = PureWhite
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(44.dp)
+                            .testTag("btn_featured_detail")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = "Detail Video",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Detail",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1160,62 +1523,62 @@ private fun EmptyLibraryCard(
     onScanDevice: () -> Unit,
     onPickVideo: () -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 36.dp, horizontal = 16.dp),
+            .padding(vertical = 28.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
+                .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF0F172A))
-                .border(1.dp, Color(0x3338BDF8), RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(18.dp))
+                .background(cs.surface)
+                .border(1.dp, cs.outlineVariant, RoundedCornerShape(18.dp))
                 .padding(24.dp)
         ) {
-            Icon(
-                imageVector = if (!hasStoragePermission) Icons.Default.VideoLibrary else Icons.Default.FolderOpen,
-                contentDescription = null,
-                tint = Color(0xFF38BDF8),
-                modifier = Modifier.size(52.dp)
-            )
-            Spacer(modifier = Modifier.height(14.dp))
+            MoviLishCinemaLogo(size = 56.dp)
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = when {
                     !hasStoragePermission -> "Izin Akses Video Diperlukan"
                     searchQuery.isNotEmpty() -> "Tidak ada folder cocok dengan \"$searchQuery\""
-                    else -> "Folder Video Kosong"
+                    else -> "Pustaka Video Masih Kosong"
                 },
-                color = Color.White,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold
+                color = cs.onSurface,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = when {
-                    !hasStoragePermission -> "Izinkan MoviLish membaca memori internal dan kartu SD eksternal HP Anda agar semua video terorganisir per folder otomatis."
-                    searchQuery.isNotEmpty() -> "Coba kata kunci lain atau bersihkan kotak pencarian."
-                    else -> "Aplikasi ini kosongan tanpa video demo. Semua video akan otomatis terorganisir rapi dalam folder dari memori internal dan memori eksternal HP Anda."
+                    !hasStoragePermission -> "Izinkan Movie Lish membaca penyimpanan internal dan kartu SD agar semua video otomatis tersusun rapi per folder."
+                    searchQuery.isNotEmpty() -> "Coba gunakan kata kunci pencarian lain atau hapus filter pencarian."
+                    else -> "Pindai penyimpanan perangkat untuk memuat koleksi film, serial, dan video pribadi Anda secara otomatis."
                 },
-                color = Color(0xFF94A3B8),
+                color = cs.onSurfaceVariant,
                 fontSize = 13.sp,
-                lineHeight = 18.sp,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                lineHeight = 20.sp,
+                textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             if (!hasStoragePermission) {
                 Button(
                     onClick = onRequestPermission,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.testTag("btn_request_permission")
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("btn_request_permission")
                 ) {
-                    Icon(Icons.Default.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp), tint = PureWhite)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Berikan Izin & Muat Folder Video")
+                    Text("Berikan Izin & Muat Video", color = PureWhite, fontWeight = FontWeight.SemiBold)
                 }
             } else {
                 Row(
@@ -1224,24 +1587,32 @@ private fun EmptyLibraryCard(
                 ) {
                     Button(
                         onClick = onScanDevice,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.testTag("btn_rescan_device")
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("btn_rescan_device")
                     ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(17.dp), tint = PureWhite)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Pindai Ulang HP")
+                        Text("Pindai Ulang", color = PureWhite, fontWeight = FontWeight.SemiBold)
                     }
 
-                    Button(
+                    OutlinedButton(
                         onClick = onPickVideo,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.testTag("btn_pick_manual_video")
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, cs.outlineVariant),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = cs.surfaceVariant,
+                            contentColor = cs.onSurface
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("btn_pick_manual_video")
                     ) {
-                        Icon(Icons.Default.FolderOpen, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.FolderOpen, contentDescription = null, tint = BrightBlue, modifier = Modifier.size(17.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Pilih File Video", color = Color.White)
+                        Text("Pilih File", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

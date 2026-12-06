@@ -16,14 +16,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tv
@@ -32,6 +30,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -45,8 +44,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.MediaItemEntity
 import com.example.data.local.entity.WatchPositionEntity
-import com.example.data.model.MediaSource
 import com.example.data.model.MediaType
+import com.example.ui.theme.BrightBlue
+import com.example.ui.theme.CinemaDanger
+import com.example.ui.theme.DeepBlack
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.PureWhite
 import com.example.util.VideoThumbnailView
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -60,24 +63,26 @@ fun VideoListItem(
     isSelected: Boolean = false,
     onToggleSelect: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null,
-    onEditNameClick: (() -> Unit)? = null
+    onEditNameClick: (() -> Unit)? = null,
+    onInfoClick: (() -> Unit)? = null
 ) {
+    val cs = MaterialTheme.colorScheme
     val progress = if (watchPosition != null && watchPosition.durationMs > 0) {
         (watchPosition.positionMs.toFloat() / watchPosition.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
     Card(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) Color(0xFF1E3A5F) else Color(0xFF1E293B)
+            containerColor = if (isSelected) ElectricBlue.copy(alpha = 0.14f) else cs.surface
         ),
         border = BorderStroke(
-            1.dp,
-            if (isSelected) Color(0xFF38BDF8) else Color(0xFF334155).copy(alpha = 0.5f)
+            width = if (isSelected) 1.5.dp else 1.dp,
+            color = if (isSelected) BrightBlue else cs.outlineVariant
         ),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
                 onClick = {
                     if (isSelectionMode) {
@@ -95,66 +100,65 @@ fun VideoListItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 1. Compact Thumbnail (100.dp x 60.dp -> Light on RAM & Clean)
+            // Compact 16:9 Thumbnail
             Box(
                 modifier = Modifier
-                    .width(100.dp)
-                    .height(60.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF0F172A))
+                    .width(108.dp)
+                    .height(64.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(DeepBlack)
             ) {
                 VideoThumbnailView(
                     uriString = media.fileUri,
                     modifier = Modifier.fillMaxSize(),
                     placeholderIcon = if (media.mediaType == MediaType.TV_SERIES) Icons.Default.Tv else Icons.Default.Movie,
-                    targetWidth = 160,
-                    targetHeight = 90
+                    targetWidth = 180,
+                    targetHeight = 100
                 )
 
-                // Play icon overlay
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0x22000000)),
+                        .background(Color(0x28090B10)),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(24.dp)
-                            .background(Color(0x99000000), CircleShape),
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ElectricBlue.copy(alpha = 0.88f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.PlayArrow,
                             contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
+                            tint = PureWhite,
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
 
-                // Duration badge on bottom right of thumbnail
                 if (media.durationMs > 0) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(3.dp)
-                            .background(Color(0xD9000000), RoundedCornerShape(3.dp))
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                            .padding(4.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(DeepBlack.copy(alpha = 0.86f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
                             text = formatTime(media.durationMs),
-                            color = Color.White,
+                            color = PureWhite,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
 
-                // Progress indicator at the bottom edge
                 if (progress > 0f) {
                     LinearProgressIndicator(
                         progress = { progress },
@@ -162,7 +166,7 @@ fun VideoListItem(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .height(2.5.dp),
-                        color = Color(0xFF38BDF8),
+                        color = BrightBlue,
                         trackColor = Color(0x66000000)
                     )
                 }
@@ -170,7 +174,7 @@ fun VideoListItem(
 
             Spacer(modifier = Modifier.width(12.dp))
 
-            // 2. Middle Content: Clearly Legible Video Title & Metadata
+            // Middle Content: Title & Metadata
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -178,30 +182,29 @@ fun VideoListItem(
             ) {
                 Text(
                     text = media.title,
-                    color = Color.White,
-                    fontSize = 15.sp,
+                    color = cs.onSurface,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    lineHeight = 20.sp,
+                    lineHeight = 19.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(5.dp))
 
-                // Detail badges row
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Format pill
                     Box(
                         modifier = Modifier
-                            .background(Color(0xFF0369A1).copy(alpha = 0.35f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(ElectricBlue.copy(alpha = 0.16f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = media.format,
-                            color = Color(0xFF38BDF8),
+                            color = BrightBlue,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -210,59 +213,48 @@ fun VideoListItem(
                     if (media.mediaType == MediaType.TV_SERIES && media.episodeNumber != null) {
                         Text(
                             text = "Ep ${media.episodeNumber}",
-                            color = Color(0xFF94A3B8),
+                            color = cs.onSurfaceVariant,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
-                        Text(text = "•", color = Color(0xFF64748B), fontSize = 10.sp)
                     }
 
                     if (!media.fileSizeFormatted.isNullOrBlank()) {
                         Text(
                             text = media.fileSizeFormatted,
-                            color = Color(0xFF94A3B8),
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    if (!media.folderName.isNullOrBlank()) {
-                        Text(text = "•", color = Color(0xFF64748B), fontSize = 10.sp)
-                        Text(
-                            text = media.folderName,
-                            color = Color(0xFF64748B),
+                            color = cs.onSurfaceVariant,
                             fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 1
                         )
                     }
                 }
 
                 if (progress > 0f) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = "Ditonton ${(progress * 100).toInt()}%",
-                        color = Color(0xFF38BDF8),
+                        color = BrightBlue,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
             }
 
-            // 3. Trailing Actions / Selection
+            // Trailing Actions / Selection
             if (isSelectionMode) {
                 Box(
                     modifier = Modifier
                         .size(28.dp)
-                        .clip(CircleShape)
-                        .background(if (isSelected) Color(0xFF0284C7) else Color(0xFF0F172A))
-                        .border(1.5.dp, if (isSelected) Color(0xFF38BDF8) else Color(0xFF64748B), CircleShape),
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isSelected) ElectricBlue else cs.surfaceVariant)
+                        .border(1.5.dp, if (isSelected) BrightBlue else cs.outline, RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (isSelected) {
                         Icon(
                             imageVector = Icons.Default.Check,
                             contentDescription = "Dipilih",
-                            tint = Color.White,
+                            tint = PureWhite,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -270,20 +262,38 @@ fun VideoListItem(
             } else {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (onInfoClick != null) {
+                        IconButton(
+                            onClick = onInfoClick,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(cs.surfaceVariant)
+                                .testTag("btn_info_video_${media.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = "Detail Video",
+                                tint = cs.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
                     if (onEditNameClick != null) {
                         IconButton(
                             onClick = onEditNameClick,
                             modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(0x1A38BDF8), CircleShape)
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ElectricBlue.copy(alpha = 0.14f))
                                 .testTag("btn_edit_video_${media.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
                                 contentDescription = "Ubah Nama Video",
-                                tint = Color(0xFF38BDF8),
+                                tint = BrightBlue,
                                 modifier = Modifier.size(17.dp)
                             )
                         }
@@ -292,14 +302,15 @@ fun VideoListItem(
                         IconButton(
                             onClick = onDeleteClick,
                             modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(0x1AEF4444), CircleShape)
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CinemaDanger.copy(alpha = 0.14f))
                                 .testTag("btn_delete_video_${media.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteOutline,
                                 contentDescription = "Hapus Video dari HP",
-                                tint = Color(0xFFEF4444),
+                                tint = CinemaDanger,
                                 modifier = Modifier.size(18.dp)
                             )
                         }

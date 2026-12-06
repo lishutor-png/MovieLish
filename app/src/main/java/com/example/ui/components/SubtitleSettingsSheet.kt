@@ -60,6 +60,16 @@ import com.example.data.model.SubtitleFontFamily
 import com.example.data.model.SubtitleStyleConfig
 import com.example.data.model.SubtitleTrack
 import com.example.data.model.SubtitleVerticalPosition
+import com.example.ui.theme.CobaltBrand
+import com.example.ui.theme.CobaltBright
+import com.example.ui.theme.CobaltContainerDark
+import com.example.ui.theme.CobaltSoft
+import com.example.ui.theme.DarkBackground
+import com.example.ui.theme.DarkOnSurface
+import com.example.ui.theme.DarkOnSurfaceVariant
+import com.example.ui.theme.DarkOutline
+import com.example.ui.theme.DarkSurface
+import com.example.ui.theme.DarkSurfaceVariant
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,8 +88,8 @@ fun SubtitleSettingsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF0F172A),
-        contentColor = Color.White,
+        containerColor = DarkBackground,
+        contentColor = DarkOnSurface,
         dragHandle = null
     ) {
         Column(
@@ -98,7 +108,7 @@ fun SubtitleSettingsSheet(
                     Icon(
                         imageVector = Icons.Default.Subtitles,
                         contentDescription = null,
-                        tint = Color(0xFF38BDF8),
+                        tint = CobaltSoft,
                         modifier = Modifier.size(26.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -106,14 +116,14 @@ fun SubtitleSettingsSheet(
                         text = "Pengaturan Subtitle",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = DarkOnSurface
                     )
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("btn_close_subtitle_sheet")) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Tutup",
-                        tint = Color(0xFF94A3B8)
+                        tint = DarkOnSurfaceVariant
                     )
                 }
             }
@@ -123,7 +133,7 @@ fun SubtitleSettingsSheet(
             // Per-Video Settings Card
             Card(
                 colors = CardDefaults.cardColors(
-                    containerColor = if (config.isCustomForVideo) Color(0x330284C7) else Color(0xFF1E293B)
+                    containerColor = if (config.isCustomForVideo) CobaltContainerDark else DarkSurface
                 ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -141,13 +151,14 @@ fun SubtitleSettingsSheet(
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
-                                    .background(Color(0x3338BDF8), CircleShape),
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(CobaltBrand.copy(alpha = 0.22f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Bookmark,
                                     contentDescription = null,
-                                    tint = Color(0xFF38BDF8),
+                                    tint = CobaltSoft,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -157,12 +168,12 @@ fun SubtitleSettingsSheet(
                                     text = "Simpan Khusus Video Ini",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = DarkOnSurface
                                 )
                                 Text(
                                     text = if (config.isCustomForVideo) "Pengaturan subtitle tersimpan khusus untuk video ini" else "Mengikuti gaya subtitle global",
                                     fontSize = 11.sp,
-                                    color = Color(0xFF94A3B8)
+                                    color = DarkOnSurfaceVariant
                                 )
                             }
                         }
@@ -174,9 +185,9 @@ fun SubtitleSettingsSheet(
                             },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
-                                checkedTrackColor = Color(0xFF0284C7),
-                                uncheckedThumbColor = Color(0xFF94A3B8),
-                                uncheckedTrackColor = Color(0xFF334155)
+                                checkedTrackColor = CobaltBrand,
+                                uncheckedThumbColor = DarkOnSurfaceVariant,
+                                uncheckedTrackColor = DarkSurfaceVariant
                             ),
                             modifier = Modifier.testTag("switch_per_video_subtitle")
                         )
@@ -190,7 +201,7 @@ fun SubtitleSettingsSheet(
                         ) {
                             Button(
                                 onClick = onResetToGlobal,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
+                                colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceVariant),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.testTag("btn_reset_subtitle_to_global")
                             ) {
@@ -198,13 +209,13 @@ fun SubtitleSettingsSheet(
                                     imageVector = Icons.Default.RestartAlt,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
-                                    tint = Color(0xFF38BDF8)
+                                    tint = CobaltSoft
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Kembalikan ke Global",
                                     fontSize = 12.sp,
-                                    color = Color.White
+                                    color = DarkOnSurface
                                 )
                             }
                         }
@@ -219,7 +230,7 @@ fun SubtitleSettingsSheet(
                 text = "Trek Subtitle",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF94A3B8)
+                color = DarkOnSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -227,7 +238,7 @@ fun SubtitleSettingsSheet(
             Card(
                 onClick = { onSelectTrack(null) },
                 colors = CardDefaults.cardColors(
-                    containerColor = if (selectedTrackId == null) Color(0x3338BDF8) else Color(0xFF1E293B)
+                    containerColor = if (selectedTrackId == null) CobaltContainerDark else DarkSurface
                 ),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
@@ -241,12 +252,12 @@ fun SubtitleSettingsSheet(
                 ) {
                     Text(
                         text = "Nonaktifkan Subtitle",
-                        color = if (selectedTrackId == null) Color(0xFF38BDF8) else Color.White,
+                        color = if (selectedTrackId == null) CobaltSoft else DarkOnSurface,
                         fontWeight = if (selectedTrackId == null) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.weight(1f)
                     )
                     if (selectedTrackId == null) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF38BDF8))
+                        Icon(Icons.Default.Check, contentDescription = null, tint = CobaltSoft)
                     }
                 }
             }
@@ -257,7 +268,7 @@ fun SubtitleSettingsSheet(
                 Card(
                     onClick = { onSelectTrack(track.id) },
                     colors = CardDefaults.cardColors(
-                        containerColor = if (isSelected) Color(0x3338BDF8) else Color(0xFF1E293B)
+                        containerColor = if (isSelected) CobaltContainerDark else DarkSurface
                     ),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
@@ -272,18 +283,18 @@ fun SubtitleSettingsSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = track.label,
-                                color = if (isSelected) Color(0xFF38BDF8) else Color.White,
+                                color = if (isSelected) CobaltSoft else DarkOnSurface,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                 fontSize = 14.sp
                             )
                             Text(
                                 text = "${track.language.uppercase()} • Format ${track.format}",
-                                color = Color(0xFF94A3B8),
+                                color = DarkOnSurfaceVariant,
                                 fontSize = 12.sp
                             )
                         }
                         if (isSelected) {
-                            Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF38BDF8))
+                            Icon(Icons.Default.Check, contentDescription = null, tint = CobaltSoft)
                         }
                     }
                 }
@@ -298,7 +309,7 @@ fun SubtitleSettingsSheet(
                     .fillMaxWidth()
                     .testTag("btn_load_external_subtitle"),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = Color(0xFF38BDF8)
+                    contentColor = CobaltSoft
                 ),
                 shape = RoundedCornerShape(10.dp)
             ) {
@@ -311,13 +322,13 @@ fun SubtitleSettingsSheet(
 
             // 1. Jenis Font Subtitle (Font Family)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.TextFields, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.TextFields, contentDescription = null, tint = CobaltSoft, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Jenis Font Subtitle",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFE2E8F0)
+                    color = DarkOnSurface
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -337,11 +348,12 @@ fun SubtitleSettingsSheet(
                         selected = config.fontFamily == family,
                         onClick = { onUpdateConfig(config.copy(fontFamily = family)) },
                         label = { Text(label, fontSize = 12.sp) },
+                        shape = RoundedCornerShape(10.dp),
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF0284C7),
+                            selectedContainerColor = CobaltBrand,
                             selectedLabelColor = Color.White,
-                            containerColor = Color(0xFF1E293B),
-                            labelColor = Color(0xFF94A3B8)
+                            containerColor = DarkSurface,
+                            labelColor = DarkOnSurfaceVariant
                         )
                     )
                 }
@@ -354,7 +366,7 @@ fun SubtitleSettingsSheet(
                 text = "Posisi Vertikal Subtitle",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFFE2E8F0)
+                color = DarkOnSurface
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
@@ -371,11 +383,12 @@ fun SubtitleSettingsSheet(
                         selected = config.verticalPosition == pos,
                         onClick = { onUpdateConfig(config.copy(verticalPosition = pos)) },
                         label = { Text(label) },
+                        shape = RoundedCornerShape(10.dp),
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF0284C7),
+                            selectedContainerColor = CobaltBrand,
                             selectedLabelColor = Color.White,
-                            containerColor = Color(0xFF1E293B),
-                            labelColor = Color(0xFF94A3B8)
+                            containerColor = DarkSurface,
+                            labelColor = DarkOnSurfaceVariant
                         )
                     )
                 }
@@ -391,13 +404,13 @@ fun SubtitleSettingsSheet(
                 Text(
                     text = "Jarak Tepi (Offset)",
                     fontSize = 13.sp,
-                    color = Color(0xFF94A3B8)
+                    color = DarkOnSurfaceVariant
                 )
                 Text(
                     text = "${config.verticalOffsetDp} dp",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF38BDF8)
+                    color = CobaltSoft
                 )
             }
             Slider(
@@ -405,9 +418,9 @@ fun SubtitleSettingsSheet(
                 onValueChange = { onUpdateConfig(config.copy(verticalOffsetDp = it.toInt())) },
                 valueRange = 10f..120f,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF38BDF8),
-                    activeTrackColor = Color(0xFF0284C7),
-                    inactiveTrackColor = Color(0xFF334155)
+                    thumbColor = CobaltBright,
+                    activeTrackColor = CobaltBrand,
+                    inactiveTrackColor = DarkOutline
                 )
             )
 
@@ -421,13 +434,13 @@ fun SubtitleSettingsSheet(
                 Text(
                     text = "Ukuran Teks Subtitle",
                     fontSize = 13.sp,
-                    color = Color(0xFF94A3B8)
+                    color = DarkOnSurfaceVariant
                 )
                 Text(
                     text = "${config.fontSizeSp} sp",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF38BDF8)
+                    color = CobaltSoft
                 )
             }
             Slider(
@@ -435,9 +448,9 @@ fun SubtitleSettingsSheet(
                 onValueChange = { onUpdateConfig(config.copy(fontSizeSp = it.toInt())) },
                 valueRange = 14f..32f,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF38BDF8),
-                    activeTrackColor = Color(0xFF0284C7),
-                    inactiveTrackColor = Color(0xFF334155)
+                    thumbColor = CobaltBright,
+                    activeTrackColor = CobaltBrand,
+                    inactiveTrackColor = DarkOutline
                 )
             )
 
@@ -447,7 +460,7 @@ fun SubtitleSettingsSheet(
             Text(
                 text = "Warna Teks Subtitle",
                 fontSize = 13.sp,
-                color = Color(0xFFE2E8F0)
+                color = DarkOnSurface
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
@@ -467,12 +480,12 @@ fun SubtitleSettingsSheet(
                     Box(
                         modifier = Modifier
                             .size(38.dp)
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(Color(hex))
                             .border(
                                 width = if (isSelected) 3.dp else 1.dp,
-                                color = if (isSelected) Color(0xFF0284C7) else Color(0x66000000),
-                                shape = CircleShape
+                                color = if (isSelected) CobaltBright else Color(0x66000000),
+                                shape = RoundedCornerShape(10.dp)
                             )
                             .clickable { onUpdateConfig(config.copy(textColorHex = hex)) }
                     )
@@ -485,7 +498,7 @@ fun SubtitleSettingsSheet(
             Text(
                 text = "Latar Belakang Subtitle",
                 fontSize = 13.sp,
-                color = Color(0xFFE2E8F0)
+                color = DarkOnSurface
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
@@ -503,11 +516,12 @@ fun SubtitleSettingsSheet(
                         selected = config.backgroundStyle == style,
                         onClick = { onUpdateConfig(config.copy(backgroundStyle = style)) },
                         label = { Text(label, fontSize = 12.sp) },
+                        shape = RoundedCornerShape(10.dp),
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF0284C7),
+                            selectedContainerColor = CobaltBrand,
                             selectedLabelColor = Color.White,
-                            containerColor = Color(0xFF1E293B),
-                            labelColor = Color(0xFF94A3B8)
+                            containerColor = DarkSurface,
+                            labelColor = DarkOnSurfaceVariant
                         )
                     )
                 }
@@ -522,12 +536,12 @@ fun SubtitleSettingsSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Timer, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Timer, contentDescription = null, tint = DarkOnSurfaceVariant, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Sinkronisasi Waktu Subtitle",
                         fontSize = 13.sp,
-                        color = Color(0xFFE2E8F0)
+                        color = DarkOnSurface
                     )
                 }
                 val sec = config.timingOffsetMs / 1000f
@@ -535,7 +549,7 @@ fun SubtitleSettingsSheet(
                     text = "${if (sec > 0) "+$sec" else "$sec"}s",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF38BDF8)
+                    color = CobaltSoft
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
@@ -550,11 +564,12 @@ fun SubtitleSettingsSheet(
                         selected = config.timingOffsetMs == offset,
                         onClick = { onUpdateConfig(config.copy(timingOffsetMs = offset)) },
                         label = { Text(label, fontSize = 11.sp) },
+                        shape = RoundedCornerShape(10.dp),
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF0284C7),
+                            selectedContainerColor = CobaltBrand,
                             selectedLabelColor = Color.White,
-                            containerColor = Color(0xFF1E293B),
-                            labelColor = Color(0xFF94A3B8)
+                            containerColor = DarkSurface,
+                            labelColor = DarkOnSurfaceVariant
                         )
                     )
                 }

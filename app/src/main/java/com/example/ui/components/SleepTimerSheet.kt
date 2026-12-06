@@ -59,6 +59,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.player.SleepTimerOption
 import com.example.player.SleepTimerState
+import com.example.ui.theme.CinemaDanger
+import com.example.ui.theme.CobaltBrand
+import com.example.ui.theme.CobaltBright
+import com.example.ui.theme.CobaltContainerDark
+import com.example.ui.theme.CobaltSoft
+import com.example.ui.theme.DarkBackground
+import com.example.ui.theme.DarkOnSurface
+import com.example.ui.theme.DarkOnSurfaceVariant
+import com.example.ui.theme.DarkOutline
+import com.example.ui.theme.DarkSurface
+import com.example.ui.theme.DarkSurfaceVariant
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -101,8 +112,8 @@ fun SleepTimerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF0F172A),
-        contentColor = Color.White,
+        containerColor = DarkBackground,
+        contentColor = DarkOnSurface,
         dragHandle = null,
         modifier = modifier.testTag("sleep_timer_bottom_sheet")
     ) {
@@ -122,16 +133,16 @@ fun SleepTimerSheet(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x3338BDF8))
-                            .border(1.dp, Color(0x6638BDF8), CircleShape),
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(CobaltBrand.copy(alpha = 0.20f))
+                            .border(1.dp, CobaltBright.copy(alpha = 0.45f), RoundedCornerShape(11.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Bedtime,
                             contentDescription = null,
-                            tint = Color(0xFF38BDF8),
-                            modifier = Modifier.size(22.dp)
+                            tint = CobaltSoft,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
@@ -140,23 +151,27 @@ fun SleepTimerSheet(
                             text = "Timer Tidur Sinema",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = DarkOnSurface
                         )
                         Text(
                             text = "Hentikan video otomatis saat Anda tertidur",
                             fontSize = 12.sp,
-                            color = Color(0xFF94A3B8)
+                            color = DarkOnSurfaceVariant
                         )
                     }
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.testTag("btn_close_sleep_timer")
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(DarkSurface)
+                        .testTag("btn_close_sleep_timer")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Tutup",
-                        tint = Color(0xFF94A3B8)
+                        tint = DarkOnSurfaceVariant
                     )
                 }
             }
@@ -168,11 +183,11 @@ fun SleepTimerSheet(
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = Color(0xFF1E293B)
+                        containerColor = DarkSurface
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(16.dp))
+                        .border(1.dp, CobaltBright, RoundedCornerShape(16.dp))
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -182,7 +197,7 @@ fun SleepTimerSheet(
                             text = "TIMER SEDANG BERJALAN",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF38BDF8),
+                            color = CobaltSoft,
                             letterSpacing = 1.sp
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -196,7 +211,7 @@ fun SleepTimerSheet(
                             },
                             fontSize = if (remainingSeconds < 0) 18.sp else 32.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
+                            color = DarkOnSurface
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
@@ -216,16 +231,17 @@ fun SleepTimerSheet(
                                         )
                                     )
                                 },
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.testTag("btn_add_5m")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.MoreTime,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
-                                    tint = Color(0xFF38BDF8)
+                                    tint = CobaltSoft
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("+5m", color = Color(0xFF38BDF8), fontSize = 12.sp)
+                                Text("+5m", color = CobaltSoft, fontSize = 12.sp)
                             }
 
                             // +15 Menit
@@ -241,16 +257,17 @@ fun SleepTimerSheet(
                                         )
                                     )
                                 },
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.testTag("btn_add_15m")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.MoreTime,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
-                                    tint = Color(0xFF38BDF8)
+                                    tint = CobaltSoft
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("+15m", color = Color(0xFF38BDF8), fontSize = 12.sp)
+                                Text("+15m", color = CobaltSoft, fontSize = 12.sp)
                             }
 
                             // Matikan Timer
@@ -260,8 +277,9 @@ fun SleepTimerSheet(
                                     isCustomSelected = false
                                     onSetTimer(SleepTimerState(option = SleepTimerOption.OFF))
                                 },
+                                shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFEF4444)
+                                    containerColor = CinemaDanger
                                 ),
                                 modifier = Modifier.testTag("btn_turn_off_timer")
                             ) {
@@ -278,7 +296,7 @@ fun SleepTimerSheet(
                 text = "Pilih Durasi Waktu Tidur",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFFE2E8F0)
+                color = DarkOnSurface
             )
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -298,10 +316,10 @@ fun SleepTimerSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (isSelected) Color(0x330284C7) else Color(0xFF1E293B))
+                            .background(if (isSelected) CobaltContainerDark else DarkSurface)
                             .border(
                                 width = 1.dp,
-                                color = if (isSelected) Color(0xFF38BDF8) else Color(0x22FFFFFF),
+                                color = if (isSelected) CobaltBright else DarkOutline,
                                 shape = RoundedCornerShape(12.dp)
                             )
                             .clickable {
@@ -338,14 +356,14 @@ fun SleepTimerSheet(
                         Column {
                             Text(
                                 text = opt.label,
-                                color = if (isSelected) Color(0xFF38BDF8) else Color.White,
+                                color = if (isSelected) CobaltSoft else DarkOnSurface,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 15.sp
                             )
                             if (opt == SleepTimerOption.END_OF_VIDEO) {
                                 Text(
                                     text = "Otomatis berhenti tepat saat film atau episode selesai",
-                                    color = Color(0xFF94A3B8),
+                                    color = DarkOnSurfaceVariant,
                                     fontSize = 11.sp
                                 )
                             }
@@ -354,7 +372,7 @@ fun SleepTimerSheet(
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = null,
-                                tint = Color(0xFF38BDF8),
+                                tint = CobaltSoft,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -369,10 +387,10 @@ fun SleepTimerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (isCustomSelected) Color(0x330284C7) else Color(0xFF1E293B))
+                    .background(if (isCustomSelected) CobaltContainerDark else DarkSurface)
                     .border(
                         width = 1.dp,
-                        color = if (isCustomSelected) Color(0xFF38BDF8) else Color(0x22FFFFFF),
+                        color = if (isCustomSelected) CobaltBright else DarkOutline,
                         shape = RoundedCornerShape(12.dp)
                     )
                     .clickable {
@@ -384,7 +402,7 @@ fun SleepTimerSheet(
             ) {
                 Text(
                     text = "Kustom (${customMinutes} Menit)",
-                    color = if (isCustomSelected) Color(0xFF38BDF8) else Color.White,
+                    color = if (isCustomSelected) CobaltSoft else DarkOnSurface,
                     fontWeight = if (isCustomSelected) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 15.sp
                 )
@@ -392,7 +410,7 @@ fun SleepTimerSheet(
                     Icon(
                         imageVector = Icons.Default.Check,
                         contentDescription = null,
-                        tint = Color(0xFF38BDF8),
+                        tint = CobaltSoft,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -410,9 +428,9 @@ fun SleepTimerSheet(
                         valueRange = 5f..120f,
                         steps = 22,
                         colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFF38BDF8),
-                            activeTrackColor = Color(0xFF0284C7),
-                            inactiveTrackColor = Color(0x4DFFFFFF)
+                            thumbColor = CobaltBright,
+                            activeTrackColor = CobaltBrand,
+                            inactiveTrackColor = DarkOutline
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -422,9 +440,9 @@ fun SleepTimerSheet(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("5m", color = Color(0xFF64748B), fontSize = 11.sp)
-                        Text("${customMinutes} Menit", color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text("120m", color = Color(0xFF64748B), fontSize = 11.sp)
+                        Text("5m", color = DarkOnSurfaceVariant, fontSize = 11.sp)
+                        Text("${customMinutes} Menit", color = CobaltSoft, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("120m", color = DarkOnSurfaceVariant, fontSize = 11.sp)
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -441,11 +459,13 @@ fun SleepTimerSheet(
                                 )
                             )
                         },
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF0284C7)
+                            containerColor = CobaltBrand
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(48.dp)
                             .testTag("btn_apply_custom_timer")
                     ) {
                         Text("Terapkan $customMinutes Menit", color = Color.White, fontWeight = FontWeight.SemiBold)
@@ -460,7 +480,8 @@ fun SleepTimerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF1E293B))
+                    .background(DarkSurface)
+                    .border(1.dp, DarkOutline, RoundedCornerShape(12.dp))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -472,20 +493,20 @@ fun SleepTimerSheet(
                     Icon(
                         imageVector = Icons.Default.VolumeDown,
                         contentDescription = null,
-                        tint = Color(0xFF38BDF8),
+                        tint = CobaltSoft,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
                             text = "Redupkan Audio Perlahan (Fade Out)",
-                            color = Color.White,
+                            color = DarkOnSurface,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = "Menurunkan volume secara lembut 60s sebelum video berhenti",
-                            color = Color(0xFF94A3B8),
+                            color = DarkOnSurfaceVariant,
                             fontSize = 11.sp
                         )
                     }
@@ -500,9 +521,9 @@ fun SleepTimerSheet(
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
-                        checkedTrackColor = Color(0xFF0284C7),
-                        uncheckedThumbColor = Color(0xFF94A3B8),
-                        uncheckedTrackColor = Color(0xFF334155)
+                        checkedTrackColor = CobaltBrand,
+                        uncheckedThumbColor = DarkOnSurfaceVariant,
+                        uncheckedTrackColor = DarkSurfaceVariant
                     ),
                     modifier = Modifier.testTag("switch_fade_out")
                 )

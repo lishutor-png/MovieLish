@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,25 +16,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Gesture
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Nightlight
 import androidx.compose.material.icons.filled.PictureInPictureAlt
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -43,11 +40,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.NightModeOption
+import com.example.ui.components.MoviLishCinemaLogo
+import com.example.ui.theme.BrightBlue
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.PureWhite
 
 @Composable
 fun SettingsScreen(
@@ -57,90 +59,103 @@ fun SettingsScreen(
     onToggleBackgroundPlay: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val cs = MaterialTheme.colorScheme
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF090D16))
+            .background(cs.background)
             .testTag("settings_screen_root"),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Header
         item {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    com.example.ui.components.MoviLishCinemaLogo(size = 38.dp)
-                    Spacer(modifier = Modifier.width(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MoviLishCinemaLogo(size = 42.dp)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
                     Text(
-                        text = "Pengaturan MoviLish",
-                        fontSize = 19.sp,
+                        text = "Pengaturan",
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = cs.onBackground
+                    )
+                    Text(
+                        text = "Tampilan, pemutaran latar, gestur, dan subtitle",
+                        color = cs.onSurfaceVariant,
+                        fontSize = 12.sp
                     )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Sesuaikan tampilan mode malam, timer tidur, gestur kontrol, dan perilaku subtitle.",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 13.sp
-                )
             }
         }
 
-        // Night Mode Section
+        // Section 1: Tampilan
         item {
             Text(
-                text = "Mode Tampilan & Kenyamanan Mata",
-                fontSize = 15.sp,
+                text = "Tampilan",
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
-                modifier = Modifier.padding(top = 6.dp)
+                color = cs.onBackground,
+                modifier = Modifier.padding(top = 4.dp)
             )
         }
 
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val modes = listOf(
-                        NightModeOption.DARK to Triple("Mode Sinema Gelap", "Kontras seimbang dengan latar sapphire gelap lembut", Icons.Default.DarkMode),
-                        NightModeOption.AMOLED_BLACK to Triple("Mode Malam Murni (AMOLED)", "Hitam pekat 100% hemat baterai dan sangat nyaman di ruangan redup", Icons.Default.Nightlight),
-                        NightModeOption.LIGHT to Triple("Mode Terang", "Tampilan cerah untuk ruangan dengan pencahayaan penuh", Icons.Default.LightMode)
+                        NightModeOption.DARK to Triple("Mode Sinema Gelap", "Latar hitam pekat dengan aksen biru elegan", Icons.Default.DarkMode),
+                        NightModeOption.AMOLED_BLACK to Triple("Mode Malam Murni (AMOLED)", "Hitam murni 100% hemat daya layar", Icons.Default.Nightlight),
+                        NightModeOption.LIGHT to Triple("Mode Terang", "Tampilan cerah bersih dengan aksen biru", Icons.Default.LightMode)
                     )
 
-                    modes.forEachIndexed { idx, (mode, data) ->
+                    modes.forEach { (mode, data) ->
                         val (title, subtitle, icon) = data
                         val isSelected = currentNightMode == mode
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isSelected) ElectricBlue.copy(alpha = 0.14f) else Color.Transparent
+                                )
                                 .clickable { onSelectNightMode(mode) }
-                                .padding(vertical = 10.dp, horizontal = 8.dp)
+                                .padding(vertical = 12.dp, horizontal = 12.dp)
                                 .testTag("night_mode_${mode.name}"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = if (isSelected) Color(0xFF38BDF8) else Color(0xFF94A3B8),
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSelected) ElectricBlue.copy(alpha = 0.22f) else cs.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (isSelected) BrightBlue else cs.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = title,
-                                    color = if (isSelected) Color(0xFF38BDF8) else Color.White,
+                                    color = if (isSelected) BrightBlue else cs.onSurface,
                                     fontSize = 14.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                 )
                                 Text(
                                     text = subtitle,
-                                    color = Color(0xFF94A3B8),
+                                    color = cs.onSurfaceVariant,
                                     fontSize = 12.sp
                                 )
                             }
@@ -148,7 +163,7 @@ fun SettingsScreen(
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = Color(0xFF38BDF8),
+                                    tint = BrightBlue,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -158,136 +173,25 @@ fun SettingsScreen(
             }
         }
 
-        // Gesture Controls Guide Card
+        // Section 2: Pemutaran & Gestur
         item {
             Text(
-                text = "Panduan Kontrol Gestur Cerdas",
-                fontSize = 15.sp,
+                text = "Pemutaran & Gestur",
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
-                modifier = Modifier.padding(top = 6.dp)
+                color = cs.onBackground,
+                modifier = Modifier.padding(top = 4.dp)
             )
         }
 
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(0x22FBBF24), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("☀️", fontSize = 16.sp)
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Geser Vertikal Kiri: Kecerahan Layar",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Atur tingkat kecerahan layar tanpa repot membuka panel sistem",
-                                color = Color(0xFF94A3B8),
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(0x2238BDF8), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("🔊", fontSize = 16.sp)
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Geser Vertikal Kanan: Volume Suara",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Kontrol audio halus dari 0% hingga 100% dengan visual HUD",
-                                color = Color(0xFF94A3B8),
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(0x22818CF8), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("⏩", fontSize = 16.sp)
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Geser Horisontal: Lompat Durasi Cepat",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Geser ke kanan untuk maju dan kiri untuk mundur dengan pratinjau detik",
-                                color = Color(0xFF94A3B8),
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(0x224ADE80), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("⚡", fontSize = 16.sp)
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Ketuk Dua Kali: Lompat 10 Detik",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Sisi kiri untuk mundur 10 detik, sisi kanan untuk maju 10 detik",
-                                color = Color(0xFF94A3B8),
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Picture-in-Picture & Background Playback Card
-        item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-                modifier = Modifier.fillMaxWidth().testTag("card_pip_settings")
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("card_pip_settings")
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
@@ -299,22 +203,31 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.PictureInPictureAlt,
-                                contentDescription = null,
-                                tint = Color(0xFF38BDF8)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(ElectricBlue.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PictureInPictureAlt,
+                                    contentDescription = null,
+                                    tint = BrightBlue,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
                                     text = "Pemutaran Latar Belakang",
-                                    color = Color.White,
+                                    color = cs.onSurface,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Video tetap berjalan saat membuka aplikasi lain atau layar mati",
-                                    color = Color(0xFF94A3B8),
+                                    text = "Audio tetap berjalan saat aplikasi diminimalkan",
+                                    color = cs.onSurfaceVariant,
                                     fontSize = 11.sp
                                 )
                             }
@@ -324,8 +237,10 @@ fun SettingsScreen(
                             checked = isBackgroundPlayEnabled,
                             onCheckedChange = { onToggleBackgroundPlay() },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = Color(0xFF0284C7)
+                                checkedThumbColor = PureWhite,
+                                checkedTrackColor = ElectricBlue,
+                                uncheckedThumbColor = cs.onSurfaceVariant,
+                                uncheckedTrackColor = cs.surfaceVariant
                             ),
                             modifier = Modifier.testTag("switch_background_play")
                         )
@@ -336,25 +251,30 @@ fun SettingsScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF0F172A))
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(cs.surfaceVariant)
                             .padding(12.dp)
                     ) {
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("📺", fontSize = 14.sp)
+                                Icon(
+                                    imageVector = Icons.Default.PictureInPictureAlt,
+                                    contentDescription = null,
+                                    tint = BrightBlue,
+                                    modifier = Modifier.size(16.dp)
+                                )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "Picture-in-Picture (PiP)",
-                                    color = Color.White,
+                                    color = cs.onSurface,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Tekan tombol PiP pada pemutar video atau langsung kembali ke layar Beranda perangkat untuk menikmati video dalam layar mengambang.",
-                                color = Color(0xFF94A3B8),
+                                text = "Tekan ikon PiP di pemutar video atau tekan Beranda untuk menonton dalam jendela mengambang.",
+                                color = cs.onSurfaceVariant,
                                 fontSize = 11.sp,
                                 lineHeight = 16.sp
                             )
@@ -364,28 +284,82 @@ fun SettingsScreen(
             }
         }
 
-        // Subtitle Support Summary
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    GestureGuideRow(
+                        icon = Icons.Default.LightMode,
+                        title = "Geser Vertikal Kiri: Kecerahan Layar",
+                        subtitle = "Atur kecerahan layar langsung tanpa membuka panel sistem"
+                    )
+                    GestureGuideRow(
+                        icon = Icons.AutoMirrored.Filled.VolumeUp,
+                        title = "Geser Vertikal Kanan: Volume Suara",
+                        subtitle = "Kontrol volume halus dari 0% hingga 100%"
+                    )
+                    GestureGuideRow(
+                        icon = Icons.Default.FastForward,
+                        title = "Geser Horisontal: Lompat Durasi",
+                        subtitle = "Geser kanan/kiri untuk maju atau mundur cepat"
+                    )
+                    GestureGuideRow(
+                        icon = Icons.Default.TouchApp,
+                        title = "Ketuk Dua Kali: Lompat 10 Detik",
+                        subtitle = "Sisi kiri untuk mundur 10 detik, sisi kanan untuk maju 10 detik"
+                    )
+                }
+            }
+        }
+
+        // Section 3: Layanan & Fitur
+        item {
+            Text(
+                text = "Fitur Pemutar",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = cs.onBackground,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Subtitles, contentDescription = null, tint = Color(0xFF38BDF8))
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ElectricBlue.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Subtitles, contentDescription = null, tint = BrightBlue, modifier = Modifier.size(19.dp))
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = "Dukungan Subtitle Fleksibel",
-                            color = Color.White,
+                            color = cs.onSurface,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Mendukung format SRT dan VTT, transkripsi AI otomatis, pengaturan posisi vertikal (Atas, Tengah, Bawah), jarak tepi, ukuran font, dan sinkronisasi audio offset.",
-                        color = Color(0xFF94A3B8),
+                        text = "Mendukung format SRT & VTT, pengaturan posisi vertikal, jarak tepi, ukuran font, gaya latar, dan sinkronisasi waktu.",
+                        color = cs.onSurfaceVariant,
                         fontSize = 12.sp,
                         lineHeight = 18.sp
                     )
@@ -393,28 +367,36 @@ fun SettingsScreen(
             }
         }
 
-        // Sleep Timer Feature Info
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Bedtime, contentDescription = null, tint = Color(0xFFFBBF24))
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ElectricBlue.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Bedtime, contentDescription = null, tint = BrightBlue, modifier = Modifier.size(19.dp))
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Timer Tidur Sinema (Sleep Timer)",
-                            color = Color.White,
+                            text = "Timer Tidur Sinema",
+                            color = cs.onSurface,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Dapat diakses langsung dari pemutar video (ikon bulan di bilah atas). Anda bisa memilih 15m, 30m, 45m, 60m, waktu kustom, atau 'Akhir Video Ini'. Dilengkapi fitur Fade Out untuk meredupkan volume suara secara lembut sebelum video berhenti.",
-                        color = Color(0xFF94A3B8),
+                        text = "Atur penghentian otomatis 15m, 30m, 45m, 60m, waktu kustom, atau akhir video dengan Fade Out audio lembut.",
+                        color = cs.onSurfaceVariant,
                         fontSize = 12.sp,
                         lineHeight = 18.sp
                     )
@@ -422,39 +404,90 @@ fun SettingsScreen(
             }
         }
 
-        // About MoviLish
+        // Section 4: Tentang
+        item {
+            Text(
+                text = "Tentang",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = cs.onBackground,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        com.example.ui.components.MoviLishCinemaLogo(size = 32.dp)
+                        MoviLishCinemaLogo(size = 38.dp)
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Tentang MoviLish",
-                                color = Color.White,
-                                fontSize = 14.sp,
+                                text = "Movie Lish",
+                                color = cs.onSurface,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Pemutar Video Sinema Minimalis & Cerdas",
-                                color = Color(0xFF94A3B8),
+                                text = "Cinematic Modern Edition • v1.0.0",
+                                color = cs.onSurfaceVariant,
                                 fontSize = 11.sp
                             )
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "MoviLish v1.0.0 • Dilengkapi Room Database, Auto Subtitle, Timer Tidur Cerdas, Sinkronisasi Cloud, dan Kontrol Gestur Sinema.",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 12.sp
+                        text = "Pemutar video sinema minimalis dan responsif untuk film, serial, subtitle kustom, sinkronisasi cloud, serta pemutaran offline.",
+                        color = cs.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GestureGuideRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(ElectricBlue.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = BrightBlue,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column {
+            Text(
+                text = title,
+                color = cs.onSurface,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = subtitle,
+                color = cs.onSurfaceVariant,
+                fontSize = 12.sp
+            )
         }
     }
 }

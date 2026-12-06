@@ -1,11 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +18,7 @@ import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -34,6 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.local.entity.MediaItemEntity
+import com.example.ui.theme.DeepBlack
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.PureWhite
 
 @Composable
 fun TvSeriesCard(
@@ -42,6 +45,7 @@ fun TvSeriesCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val cs = MaterialTheme.colorScheme
     val sampleEpisode = episodes.firstOrNull()
     val totalEpisodes = episodes.size
     val totalSeasons = episodes.mapNotNull { it.seasonNumber }.distinct().size.coerceAtLeast(1)
@@ -49,8 +53,9 @@ fun TvSeriesCard(
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1E293B)
+            containerColor = cs.surface
         ),
+        border = BorderStroke(1.dp, cs.outlineVariant),
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
@@ -62,7 +67,7 @@ fun TvSeriesCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .background(Color(0xFF0F172A))
+                    .background(DeepBlack)
             ) {
                 if (!sampleEpisode?.thumbnailUri.isNullOrBlank()) {
                     AsyncImage(
@@ -80,7 +85,7 @@ fun TvSeriesCard(
                             imageVector = Icons.Default.Tv,
                             contentDescription = null,
                             tint = Color(0x33FFFFFF),
-                            modifier = Modifier.size(48.dp)
+                            modifier = Modifier.size(44.dp)
                         )
                     }
                 }
@@ -92,7 +97,7 @@ fun TvSeriesCard(
                             Brush.verticalGradient(
                                 listOf(
                                     Color.Transparent,
-                                    Color(0x99000000)
+                                    Color(0xA6090B10)
                                 )
                             )
                         )
@@ -102,14 +107,15 @@ fun TvSeriesCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .background(Color(0xCC090D16), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(ElectricBlue)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = "SERIAL TV",
-                        color = Color(0xFF818CF8),
-                        fontSize = 11.sp,
+                        color = PureWhite,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -118,14 +124,15 @@ fun TvSeriesCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .background(Color(0xCC000000), RoundedCornerShape(6.dp))
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(DeepBlack.copy(alpha = 0.85f))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = "$totalSeasons Musim • $totalEpisodes Episode",
-                        color = Color.White,
-                        fontSize = 11.sp,
+                        text = "$totalSeasons Musim • $totalEpisodes Eps",
+                        color = PureWhite,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -134,19 +141,19 @@ fun TvSeriesCard(
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(
                     text = seriesName,
-                    color = Color.White,
-                    fontSize = 15.sp,
+                    color = cs.onSurface,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
 
                 Text(
-                    text = "Koleksi Serial Televisi Terkategori",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 12.sp
+                    text = "Koleksi Serial",
+                    color = cs.onSurfaceVariant,
+                    fontSize = 11.sp
                 )
             }
         }

@@ -141,13 +141,13 @@ fun VideoThumbnailView(
         )
     } else {
         Box(
-            modifier = modifier.background(Color(0xFF0F172A)),
+            modifier = modifier.background(Color(0xFF0A0E1A)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = placeholderIcon,
                 contentDescription = null,
-                tint = Color(0x3394A3B8),
+                tint = Color(0x4481A8FF),
                 modifier = Modifier.size(22.dp)
             )
         }

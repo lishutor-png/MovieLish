@@ -78,6 +78,16 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.example.ui.theme.CinemaAmber
+import com.example.ui.theme.CinemaDanger
+import com.example.ui.theme.CobaltBrand
+import com.example.ui.theme.CobaltBright
+import com.example.ui.theme.CobaltSoft
+import com.example.ui.theme.DarkBackground
+import com.example.ui.theme.DarkOnSurface
+import com.example.ui.theme.DarkOnSurfaceVariant
+import com.example.ui.theme.DarkOutline
+import com.example.ui.theme.DarkSurface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -958,22 +968,31 @@ fun MoviLishPlayerView(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(DarkBackground.copy(alpha = 0.88f))
+                        .border(1.dp, DarkOutline, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 24.dp, vertical = 20.dp)
+                ) {
                     CircularProgressIndicator(
-                        color = Color(0xFF38BDF8),
-                        modifier = Modifier.size(52.dp)
+                        color = CobaltBright,
+                        modifier = Modifier.size(44.dp),
+                        strokeWidth = 3.dp
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = "Memuat pemutaran video...",
-                        color = Color(0xFFE2E8F0),
-                        fontSize = 14.sp
+                        color = DarkOnSurface,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
             }
         }
 
-        // Floating Lock Status / Unlock Button (Visible when locked or toggled)
+        // Floating Lock Status / Unlock Button (Visible when locked)
         AnimatedVisibility(
             visible = isLocked && !isInPipMode,
             enter = fadeIn(),
@@ -984,9 +1003,9 @@ fun MoviLishPlayerView(
         ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xDD0F172A))
-                    .border(1.dp, Color(0xFFFBBF24), RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(DarkSurface.copy(alpha = 0.92f))
+                    .border(1.dp, CobaltBright.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                     .clickable {
                         isLocked = false
                         showControls = true
@@ -996,14 +1015,14 @@ fun MoviLishPlayerView(
                             isVisible = true
                         )
                     }
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
                     .testTag("btn_unlock_banner"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Default.Lock,
                     contentDescription = "Buka Kunci Layar",
-                    tint = Color(0xFFFBBF24),
+                    tint = CobaltBright,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1011,7 +1030,7 @@ fun MoviLishPlayerView(
                     text = "Layar Terkunci • Ketuk untuk membuka",
                     color = Color.White,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }
@@ -1023,15 +1042,17 @@ fun MoviLishPlayerView(
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
         ) {
+            val ctrlBtnShape = RoundedCornerShape(11.dp)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            listOf(
-                                Color(0xDD000000),
-                                Color.Transparent,
-                                Color(0xEE000000)
+                            colorStops = arrayOf(
+                                0.0f to Color(0xCC090B10),
+                                0.30f to Color.Transparent,
+                                0.68f to Color.Transparent,
+                                1.0f to Color(0xE6090B10)
                             )
                         )
                     )
@@ -1048,7 +1069,7 @@ fun MoviLishPlayerView(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
@@ -1060,7 +1081,12 @@ fun MoviLishPlayerView(
                             }
                             onBack()
                         },
-                        modifier = Modifier.testTag("btn_player_back")
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(ctrlBtnShape)
+                            .background(DarkSurface.copy(alpha = 0.78f))
+                            .border(1.dp, Color(0x22FFFFFF), ctrlBtnShape)
+                            .testTag("btn_player_back")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -1069,19 +1095,17 @@ fun MoviLishPlayerView(
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = media.title,
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                        }
+                        Text(
+                            text = media.title,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
                         val subInfo = buildString {
                             if (!media.seriesName.isNullOrBlank()) {
                                 append(media.seriesName)
@@ -1100,256 +1124,328 @@ fun MoviLishPlayerView(
                         }
                         Text(
                             text = subInfo,
-                            color = Color(0xFF94A3B8),
-                            fontSize = 12.sp,
-                            maxLines = 1
+                            color = DarkOnSurfaceVariant,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                     }
+
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     Row(
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Mute / Unmute Quick Audio Button
                         IconButton(
-                        onClick = {
-                            if (isMuted) {
-                                val restoreVol = if (savedVolumeBeforeMute > 0) savedVolumeBeforeMute else (maxVolume / 2)
-                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, restoreVol, 0)
-                                isMuted = false
-                                gestureHudState = PlayerGestureHudState(
-                                    gestureType = GestureType.VOLUME,
-                                    valuePercent = restoreVol.toFloat() / maxVolume,
-                                    isVisible = true
-                                )
-                            } else {
-                                savedVolumeBeforeMute = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
-                                isMuted = true
-                                gestureHudState = PlayerGestureHudState(
-                                    gestureType = GestureType.VOLUME,
-                                    valuePercent = 0f,
-                                    isVisible = true
-                                )
-                            }
-                        },
-                        modifier = Modifier.testTag("btn_quick_mute")
-                    ) {
-                        Icon(
-                            imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                            contentDescription = if (isMuted) "Nyalakan Suara" else "Bisukan Suara",
-                            tint = if (isMuted) Color(0xFFF87171) else Color.White
-                        )
-                    }
-
-                    // Complete Audio Controls Button (Boost > 100%, EQ, Tracks, Delay, Audio-Only)
-                    IconButton(
-                        onClick = { showAudioSheet = true },
-                        modifier = Modifier.testTag("btn_audio_settings")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.GraphicEq,
-                            contentDescription = "Pengaturan Audio Lengkap",
-                            tint = if (audioState.volumeBoostPercent > 0 || audioState.bassBoostPercent > 0 || audioState.isAudioOnlyMode) Color(0xFF38BDF8) else Color.White
-                        )
-                    }
-
-                    // Screen Orientation Toggle Button (Landscape / Portrait / Auto)
-                    IconButton(
-                        onClick = { toggleOrientation() },
-                        modifier = Modifier.testTag("btn_orientation_toggle")
-                    ) {
-                        Icon(
-                            imageVector = when (orientationMode) {
-                                ScreenOrientationMode.PORTRAIT -> Icons.Default.StayCurrentPortrait
-                                ScreenOrientationMode.LANDSCAPE -> Icons.Default.ScreenRotation
-                                ScreenOrientationMode.SENSOR -> Icons.Default.ScreenRotation
+                            onClick = {
+                                if (isMuted) {
+                                    val restoreVol = if (savedVolumeBeforeMute > 0) savedVolumeBeforeMute else (maxVolume / 2)
+                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, restoreVol, 0)
+                                    isMuted = false
+                                    gestureHudState = PlayerGestureHudState(
+                                        gestureType = GestureType.VOLUME,
+                                        valuePercent = restoreVol.toFloat() / maxVolume,
+                                        isVisible = true
+                                    )
+                                } else {
+                                    savedVolumeBeforeMute = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+                                    isMuted = true
+                                    gestureHudState = PlayerGestureHudState(
+                                        gestureType = GestureType.VOLUME,
+                                        valuePercent = 0f,
+                                        isVisible = true
+                                    )
+                                }
                             },
-                            contentDescription = "Ganti Orientasi Layar (${orientationMode.label})",
-                            tint = if (orientationMode == ScreenOrientationMode.PORTRAIT) Color(0xFF38BDF8) else Color.White
-                        )
-                    }
-
-                    // Picture-in-Picture Button
-                    if (onRequestPip != null) {
-                        IconButton(
-                            onClick = { onRequestPip() },
-                            modifier = Modifier.testTag("btn_pip_mode")
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(ctrlBtnShape)
+                                .background(if (isMuted) CinemaDanger.copy(alpha = 0.25f) else DarkSurface.copy(alpha = 0.72f))
+                                .testTag("btn_quick_mute")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.PictureInPictureAlt,
-                                contentDescription = "Picture-in-Picture (Layar Mengambang)",
-                                tint = Color.White
+                                imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                contentDescription = if (isMuted) "Nyalakan Suara" else "Bisukan Suara",
+                                tint = if (isMuted) CinemaDanger else Color.White,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                    }
 
-                    // Aspect Ratio Button
-                    IconButton(
-                        onClick = {
-                            aspectRatioMode = when (aspectRatioMode) {
-                                AspectRatioMode.FILL_CROP -> AspectRatioMode.FIT
-                                AspectRatioMode.FIT -> AspectRatioMode.RATIO_16_9
-                                AspectRatioMode.RATIO_16_9 -> AspectRatioMode.RATIO_4_3
-                                AspectRatioMode.RATIO_4_3 -> AspectRatioMode.FILL_CROP
+                        // Complete Audio Controls Button
+                        val hasAudioFx = audioState.volumeBoostPercent > 0 || audioState.bassBoostPercent > 0 || audioState.isAudioOnlyMode
+                        IconButton(
+                            onClick = { showAudioSheet = true },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(ctrlBtnShape)
+                                .background(if (hasAudioFx) CobaltBrand.copy(alpha = 0.85f) else DarkSurface.copy(alpha = 0.72f))
+                                .testTag("btn_audio_settings")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.GraphicEq,
+                                contentDescription = "Pengaturan Audio Lengkap",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Screen Orientation Toggle Button
+                        IconButton(
+                            onClick = { toggleOrientation() },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(ctrlBtnShape)
+                                .background(if (orientationMode == ScreenOrientationMode.PORTRAIT) CobaltBrand.copy(alpha = 0.85f) else DarkSurface.copy(alpha = 0.72f))
+                                .testTag("btn_orientation_toggle")
+                        ) {
+                            Icon(
+                                imageVector = when (orientationMode) {
+                                    ScreenOrientationMode.PORTRAIT -> Icons.Default.StayCurrentPortrait
+                                    ScreenOrientationMode.LANDSCAPE -> Icons.Default.ScreenRotation
+                                    ScreenOrientationMode.SENSOR -> Icons.Default.ScreenRotation
+                                },
+                                contentDescription = "Ganti Orientasi Layar (${orientationMode.label})",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Picture-in-Picture Button
+                        if (onRequestPip != null) {
+                            IconButton(
+                                onClick = { onRequestPip() },
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(ctrlBtnShape)
+                                    .background(DarkSurface.copy(alpha = 0.72f))
+                                    .testTag("btn_pip_mode")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PictureInPictureAlt,
+                                    contentDescription = "Picture-in-Picture (Layar Mengambang)",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
-                            textureViewRef?.let { tv ->
-                                tv.post {
-                                    applyVideoTransform(tv, videoWidth, videoHeight, aspectRatioMode)
+                        }
+
+                        // Aspect Ratio Button
+                        IconButton(
+                            onClick = {
+                                aspectRatioMode = when (aspectRatioMode) {
+                                    AspectRatioMode.FILL_CROP -> AspectRatioMode.FIT
+                                    AspectRatioMode.FIT -> AspectRatioMode.RATIO_16_9
+                                    AspectRatioMode.RATIO_16_9 -> AspectRatioMode.RATIO_4_3
+                                    AspectRatioMode.RATIO_4_3 -> AspectRatioMode.FILL_CROP
+                                }
+                                textureViewRef?.let { tv ->
+                                    tv.post {
+                                        applyVideoTransform(tv, videoWidth, videoHeight, aspectRatioMode)
+                                    }
+                                }
+                                gestureHudState = PlayerGestureHudState(
+                                    gestureType = GestureType.ASPECT_RATIO,
+                                    message = "Rasio: ${aspectRatioMode.label}",
+                                    isVisible = true
+                                )
+                            },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(ctrlBtnShape)
+                                .background(DarkSurface.copy(alpha = 0.72f))
+                                .testTag("btn_aspect_ratio")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AspectRatio,
+                                contentDescription = "Rasio Layar",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Status Bar Toggle Button
+                        IconButton(
+                            onClick = {
+                                showStatusBar = !showStatusBar
+                                gestureHudState = PlayerGestureHudState(
+                                    gestureType = GestureType.ASPECT_RATIO,
+                                    message = if (showStatusBar) "Bilah Status: Tampil" else "Bilah Status: Disembunyikan",
+                                    isVisible = true
+                                )
+                            },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(ctrlBtnShape)
+                                .background(if (showStatusBar) CobaltBrand.copy(alpha = 0.85f) else DarkSurface.copy(alpha = 0.72f))
+                                .testTag("btn_toggle_status_bar")
+                        ) {
+                            Icon(
+                                imageVector = if (showStatusBar) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = if (showStatusBar) "Sembunyikan Bilah Status" else "Tampilkan Bilah Status",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Lock Screen Button
+                        IconButton(
+                            onClick = {
+                                isLocked = true
+                                showControls = false
+                                gestureHudState = PlayerGestureHudState(
+                                    gestureType = GestureType.LOCK_INFO,
+                                    message = "Layar Dikunci",
+                                    isVisible = true
+                                )
+                            },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(ctrlBtnShape)
+                                .background(DarkSurface.copy(alpha = 0.72f))
+                                .testTag("btn_lock_screen")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = "Kunci Layar",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Sleep Timer Button
+                        IconButton(
+                            onClick = { showSleepTimerSheet = true },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(ctrlBtnShape)
+                                .background(
+                                    if (sleepTimerState.option != SleepTimerOption.OFF) CobaltBrand.copy(alpha = 0.85f)
+                                    else DarkSurface.copy(alpha = 0.72f)
+                                )
+                                .testTag("btn_sleep_timer")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bedtime,
+                                contentDescription = "Timer Tidur",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Repeat Mode Button
+                        IconButton(
+                            onClick = {
+                                repeatMode = when (repeatMode) {
+                                    PlayerRepeatMode.OFF -> PlayerRepeatMode.REPEAT_ALL
+                                    PlayerRepeatMode.REPEAT_ALL -> PlayerRepeatMode.REPEAT_ONE
+                                    PlayerRepeatMode.REPEAT_ONE -> PlayerRepeatMode.OFF
+                                }
+                                val msg = when (repeatMode) {
+                                    PlayerRepeatMode.REPEAT_ALL -> "Ulangi Folder: Berulang memutar video dalam folder"
+                                    PlayerRepeatMode.REPEAT_ONE -> "Ulangi Video: Memutar video ini berulang-ulang"
+                                    PlayerRepeatMode.OFF -> "Putar Berurutan: Lanjut video selanjutnya"
+                                }
+                                gestureHudState = PlayerGestureHudState(
+                                    gestureType = GestureType.REPEAT_MODE,
+                                    message = msg,
+                                    isVisible = true
+                                )
+                            },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(ctrlBtnShape)
+                                .background(
+                                    if (repeatMode != PlayerRepeatMode.OFF) CobaltBrand.copy(alpha = 0.85f)
+                                    else DarkSurface.copy(alpha = 0.72f)
+                                )
+                                .testTag("btn_repeat_mode")
+                        ) {
+                            Icon(
+                                imageVector = when (repeatMode) {
+                                    PlayerRepeatMode.REPEAT_ONE -> Icons.Default.RepeatOne
+                                    PlayerRepeatMode.REPEAT_ALL -> Icons.Default.Repeat
+                                    PlayerRepeatMode.OFF -> Icons.Default.Repeat
+                                },
+                                contentDescription = "Mode Pengulangan (${repeatMode.label})",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Subtitle Button
+                        IconButton(
+                            onClick = { showSubtitleSheet = true },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(ctrlBtnShape)
+                                .background(
+                                    if (selectedSubtitleTrackId != null) CobaltBrand.copy(alpha = 0.85f)
+                                    else DarkSurface.copy(alpha = 0.72f)
+                                )
+                                .testTag("btn_open_subtitles")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Subtitles,
+                                contentDescription = "Subtitle",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Playback Speed Button & Menu
+                        Box {
+                            IconButton(
+                                onClick = { showSpeedMenu = true },
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(ctrlBtnShape)
+                                    .background(
+                                        if (playbackSpeed != 1.0f) CobaltBrand.copy(alpha = 0.85f)
+                                        else DarkSurface.copy(alpha = 0.72f)
+                                    )
+                                    .testTag("btn_speed")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Speed,
+                                    contentDescription = "Kecepatan Putar",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = showSpeedMenu,
+                                onDismissRequest = { showSpeedMenu = false },
+                                modifier = Modifier.background(DarkSurface)
+                            ) {
+                                listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "${speed}x",
+                                                color = if (playbackSpeed == speed) CobaltBright else Color.White,
+                                                fontWeight = if (playbackSpeed == speed) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        },
+                                        onClick = {
+                                            playbackSpeed = speed
+                                            showSpeedMenu = false
+                                            try {
+                                                mediaPlayer?.playbackParams = PlaybackParams().setSpeed(speed)
+                                            } catch (e: Exception) {
+                                                e.printStackTrace()
+                                            }
+                                        }
+                                    )
                                 }
                             }
-                            gestureHudState = PlayerGestureHudState(
-                                gestureType = GestureType.ASPECT_RATIO,
-                                message = "Rasio: ${aspectRatioMode.label}",
-                                isVisible = true
-                            )
-                        },
-                        modifier = Modifier.testTag("btn_aspect_ratio")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AspectRatio,
-                            contentDescription = "Rasio Layar",
-                            tint = Color.White
-                        )
-                    }
-
-                    // Status Bar Toggle Button (Show/Hide System Status Bar)
-                    IconButton(
-                        onClick = {
-                            showStatusBar = !showStatusBar
-                            gestureHudState = PlayerGestureHudState(
-                                gestureType = GestureType.ASPECT_RATIO,
-                                message = if (showStatusBar) "Bilah Status: Tampil" else "Bilah Status: Disembunyikan",
-                                isVisible = true
-                            )
-                        },
-                        modifier = Modifier.testTag("btn_toggle_status_bar")
-                    ) {
-                        Icon(
-                            imageVector = if (showStatusBar) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                            contentDescription = if (showStatusBar) "Sembunyikan Bilah Status" else "Tampilkan Bilah Status",
-                            tint = if (showStatusBar) Color(0xFF38BDF8) else Color.White
-                        )
-                    }
-
-                    // Lock Screen Button (Moved to top bar with subtitle & other controls)
-                    IconButton(
-                        onClick = {
-                            isLocked = true
-                            showControls = false
-                            gestureHudState = PlayerGestureHudState(
-                                gestureType = GestureType.LOCK_INFO,
-                                message = "Layar Dikunci",
-                                isVisible = true
-                            )
-                        },
-                        modifier = Modifier.testTag("btn_lock_screen")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = "Kunci Layar",
-                            tint = Color.White
-                        )
-                    }
-
-                    // Sleep Timer (Bedtime) Button
-                    IconButton(
-                        onClick = { showSleepTimerSheet = true },
-                        modifier = Modifier.testTag("btn_sleep_timer")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Bedtime,
-                            contentDescription = "Timer Tidur",
-                            tint = if (sleepTimerState.option != SleepTimerOption.OFF) Color(0xFFFBBF24) else Color.White
-                        )
-                    }
-
-                    // Repeat Mode (Loop/Sequential) Button
-                    IconButton(
-                        onClick = {
-                            repeatMode = when (repeatMode) {
-                                PlayerRepeatMode.OFF -> PlayerRepeatMode.REPEAT_ALL
-                                PlayerRepeatMode.REPEAT_ALL -> PlayerRepeatMode.REPEAT_ONE
-                                PlayerRepeatMode.REPEAT_ONE -> PlayerRepeatMode.OFF
-                            }
-                            val msg = when (repeatMode) {
-                                PlayerRepeatMode.REPEAT_ALL -> "🔁 Ulangi Folder: Berulang memutar video dalam folder"
-                                PlayerRepeatMode.REPEAT_ONE -> "🔂 Ulangi Video: Memutar video ini berulang-ulang"
-                                PlayerRepeatMode.OFF -> "▶ Putar Berurutan: Lanjut video selanjutnya"
-                            }
-                            gestureHudState = PlayerGestureHudState(
-                                gestureType = GestureType.REPEAT_MODE,
-                                message = msg,
-                                isVisible = true
-                            )
-                        },
-                        modifier = Modifier.testTag("btn_repeat_mode")
-                    ) {
-                        Icon(
-                            imageVector = when (repeatMode) {
-                                PlayerRepeatMode.REPEAT_ONE -> Icons.Default.RepeatOne
-                                PlayerRepeatMode.REPEAT_ALL -> Icons.Default.Repeat
-                                PlayerRepeatMode.OFF -> Icons.Default.Repeat
-                            },
-                            contentDescription = "Mode Pengulangan (${repeatMode.label})",
-                            tint = if (repeatMode != PlayerRepeatMode.OFF) Color(0xFF38BDF8) else Color.White
-                        )
-                    }
-
-                    // Subtitle Button
-                    IconButton(
-                        onClick = { showSubtitleSheet = true },
-                        modifier = Modifier.testTag("btn_open_subtitles")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Subtitles,
-                            contentDescription = "Subtitle",
-                            tint = if (selectedSubtitleTrackId != null) Color(0xFF38BDF8) else Color.White
-                        )
-                    }
-
-                    // Playback Speed Button & Menu
-                    Box {
-                        IconButton(
-                            onClick = { showSpeedMenu = true },
-                            modifier = Modifier.testTag("btn_speed")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Speed,
-                                contentDescription = "Kecepatan Putar",
-                                tint = if (playbackSpeed != 1.0f) Color(0xFF38BDF8) else Color.White
-                            )
                         }
-
-                        DropdownMenu(
-                            expanded = showSpeedMenu,
-                            onDismissRequest = { showSpeedMenu = false },
-                            modifier = Modifier.background(Color(0xFF1E293B))
-                        ) {
-                            listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "${speed}x",
-                                            color = if (playbackSpeed == speed) Color(0xFF38BDF8) else Color.White,
-                                            fontWeight = if (playbackSpeed == speed) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    },
-                                    onClick = {
-                                        playbackSpeed = speed
-                                        showSpeedMenu = false
-                                        try {
-                                            mediaPlayer?.playbackParams = PlaybackParams().setSpeed(speed)
-                                        } catch (e: Exception) {
-                                            e.printStackTrace()
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
                     }
                 }
 
@@ -1360,8 +1456,9 @@ fun MoviLishPlayerView(
                         .fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
+                    val centerActionShape = RoundedCornerShape(14.dp)
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Previous Video in Folder Button
@@ -1373,15 +1470,17 @@ fun MoviLishPlayerView(
                             },
                             enabled = prevVideo != null && onPlayMedia != null,
                             modifier = Modifier
-                                .background(Color(0x66090D16), CircleShape)
                                 .size(48.dp)
+                                .clip(centerActionShape)
+                                .background(DarkSurface.copy(alpha = 0.76f))
+                                .border(1.dp, Color(0x22FFFFFF), centerActionShape)
                                 .testTag("btn_skip_previous")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.SkipPrevious,
                                 contentDescription = "Video Sebelumnya dalam Folder",
                                 tint = if (prevVideo != null && onPlayMedia != null) Color.White else Color.White.copy(alpha = 0.3f),
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(26.dp)
                             )
                         }
 
@@ -1396,19 +1495,21 @@ fun MoviLishPlayerView(
                                 }
                             },
                             modifier = Modifier
-                                .background(Color(0x66090D16), CircleShape)
-                                .size(50.dp)
+                                .size(52.dp)
+                                .clip(centerActionShape)
+                                .background(DarkSurface.copy(alpha = 0.76f))
+                                .border(1.dp, Color(0x22FFFFFF), centerActionShape)
                                 .testTag("btn_rewind_10s")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.FastRewind,
                                 contentDescription = "Mundur 10 Detik",
                                 tint = Color.White,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(28.dp)
                             )
                         }
 
-                        // Play / Pause / Replay Button
+                        // Play / Pause / Replay Button (Solid Electric Blue Rounded Rectangle)
                         val isVideoEnded = !isPlaying && currentPositionMs >= totalDurationMs - 1500L && totalDurationMs > 0
                         IconButton(
                             onClick = {
@@ -1429,13 +1530,9 @@ fun MoviLishPlayerView(
                                 }
                             },
                             modifier = Modifier
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xFF0284C7), Color(0xFF38BDF8))
-                                    ),
-                                    CircleShape
-                                )
-                                .size(68.dp)
+                                .size(66.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(CobaltBrand)
                                 .testTag("btn_play_pause")
                         ) {
                             Icon(
@@ -1446,7 +1543,7 @@ fun MoviLishPlayerView(
                                 },
                                 contentDescription = if (isPlaying) "Jeda" else "Putar",
                                 tint = Color.White,
-                                modifier = Modifier.size(40.dp)
+                                modifier = Modifier.size(38.dp)
                             )
                         }
 
@@ -1461,15 +1558,17 @@ fun MoviLishPlayerView(
                                 }
                             },
                             modifier = Modifier
-                                .background(Color(0x66090D16), CircleShape)
-                                .size(50.dp)
+                                .size(52.dp)
+                                .clip(centerActionShape)
+                                .background(DarkSurface.copy(alpha = 0.76f))
+                                .border(1.dp, Color(0x22FFFFFF), centerActionShape)
                                 .testTag("btn_forward_10s")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.FastForward,
                                 contentDescription = "Maju 10 Detik",
                                 tint = Color.White,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(28.dp)
                             )
                         }
 
@@ -1482,15 +1581,17 @@ fun MoviLishPlayerView(
                             },
                             enabled = nextVideo != null && onPlayMedia != null,
                             modifier = Modifier
-                                .background(Color(0x66090D16), CircleShape)
                                 .size(48.dp)
+                                .clip(centerActionShape)
+                                .background(DarkSurface.copy(alpha = 0.76f))
+                                .border(1.dp, Color(0x22FFFFFF), centerActionShape)
                                 .testTag("btn_skip_next")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.SkipNext,
                                 contentDescription = "Video Selanjutnya dalam Folder",
                                 tint = if (nextVideo != null && onPlayMedia != null) Color.White else Color.White.copy(alpha = 0.3f),
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(26.dp)
                             )
                         }
                     }
@@ -1500,9 +1601,8 @@ fun MoviLishPlayerView(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
                 ) {
-                    // Timeline Slider (Thinner, no vertical 'I' line, color transition only)
                     Slider(
                         value = currentPositionMs.toFloat().coerceIn(0f, totalDurationMs.toFloat().coerceAtLeast(1f)),
                         onValueChange = { newPos ->
@@ -1512,24 +1612,34 @@ fun MoviLishPlayerView(
                             mediaPlayer?.seekTo(currentPositionMs.toInt())
                         },
                         valueRange = 0f..totalDurationMs.toFloat().coerceAtLeast(1f),
-                        thumb = {},
+                        thumb = {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color.White)
+                                    .border(2.dp, CobaltBright, RoundedCornerShape(4.dp))
+                            )
+                        },
                         track = { sliderState ->
                             SliderDefaults.Track(
                                 sliderState = sliderState,
-                                modifier = Modifier.height(3.dp),
+                                modifier = Modifier.height(4.dp),
                                 colors = SliderDefaults.colors(
-                                    activeTrackColor = Color(0xFF38BDF8),
-                                    inactiveTrackColor = Color(0x33FFFFFF)
+                                    activeTrackColor = CobaltBright,
+                                    inactiveTrackColor = Color(0x38FFFFFF)
                                 )
                             )
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(32.dp)
+                            .height(36.dp)
                             .testTag("player_progress_slider")
                     )
 
-                    // Timestamps & Status Badges
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Timestamps & Quick Status Chips
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1544,62 +1654,76 @@ fun MoviLishPlayerView(
                             )
                             Text(
                                 text = " / ${formatTime(totalDurationMs)}",
-                                color = Color(0xFF94A3B8),
-                                fontSize = 13.sp
+                                color = DarkOnSurfaceVariant,
+                                fontSize = 12.sp
                             )
                             val remainingMs = (totalDurationMs - currentPositionMs).coerceAtLeast(0L)
                             if (remainingMs > 0) {
                                 Text(
                                     text = " (-${formatTime(remainingMs)})",
-                                    color = Color(0xFF64748B),
+                                    color = DarkOnSurfaceVariant.copy(alpha = 0.8f),
                                     fontSize = 11.sp,
                                     modifier = Modifier.padding(start = 4.dp)
                                 )
                             }
                         }
 
-                        // Badges (CC / Speed / Ratio)
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .padding(start = 10.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Subtitle pill
+                            // Subtitle chip
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (selectedSubtitleTrackId != null) Color(0x3338BDF8) else Color(0x22FFFFFF))
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (selectedSubtitleTrackId != null) CobaltBrand.copy(alpha = 0.85f)
+                                        else DarkSurface.copy(alpha = 0.82f)
+                                    )
+                                    .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(8.dp))
                                     .clickable { showSubtitleSheet = true }
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Text(
                                     text = if (selectedSubtitleTrackId != null) "CC AKTIF" else "CC MATI",
-                                    color = if (selectedSubtitleTrackId != null) Color(0xFF38BDF8) else Color(0xFF94A3B8),
+                                    color = if (selectedSubtitleTrackId != null) Color.White else DarkOnSurfaceVariant,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
 
-                            // Speed pill
+                            // Speed chip
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (playbackSpeed != 1.0f) Color(0x3338BDF8) else Color(0x22FFFFFF))
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (playbackSpeed != 1.0f) CobaltBrand.copy(alpha = 0.85f)
+                                        else DarkSurface.copy(alpha = 0.82f)
+                                    )
+                                    .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(8.dp))
                                     .clickable { showSpeedMenu = true }
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Text(
                                     text = "${playbackSpeed}x",
-                                    color = if (playbackSpeed != 1.0f) Color(0xFF38BDF8) else Color(0xFF94A3B8),
+                                    color = if (playbackSpeed != 1.0f) Color.White else DarkOnSurfaceVariant,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
 
-                            // Repeat Mode Pill
+                            // Repeat Mode chip
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (repeatMode != PlayerRepeatMode.OFF) Color(0x3338BDF8) else Color(0x22FFFFFF))
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (repeatMode != PlayerRepeatMode.OFF) CobaltBrand.copy(alpha = 0.85f)
+                                        else DarkSurface.copy(alpha = 0.82f)
+                                    )
+                                    .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(8.dp))
                                     .clickable {
                                         repeatMode = when (repeatMode) {
                                             PlayerRepeatMode.OFF -> PlayerRepeatMode.REPEAT_ALL
@@ -1607,9 +1731,9 @@ fun MoviLishPlayerView(
                                             PlayerRepeatMode.REPEAT_ONE -> PlayerRepeatMode.OFF
                                         }
                                         val msg = when (repeatMode) {
-                                            PlayerRepeatMode.REPEAT_ALL -> "🔁 Ulangi Folder: Berulang memutar video dalam folder"
-                                            PlayerRepeatMode.REPEAT_ONE -> "🔂 Ulangi Video: Memutar video ini berulang-ulang"
-                                            PlayerRepeatMode.OFF -> "▶ Putar Berurutan: Lanjut video selanjutnya"
+                                            PlayerRepeatMode.REPEAT_ALL -> "Ulangi Folder: Berulang memutar video dalam folder"
+                                            PlayerRepeatMode.REPEAT_ONE -> "Ulangi Video: Memutar video ini berulang-ulang"
+                                            PlayerRepeatMode.OFF -> "Putar Berurutan: Lanjut video selanjutnya"
                                         }
                                         gestureHudState = PlayerGestureHudState(
                                             gestureType = GestureType.REPEAT_MODE,
@@ -1617,7 +1741,7 @@ fun MoviLishPlayerView(
                                             isVisible = true
                                         )
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                                     .testTag("pill_repeat_mode")
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1628,8 +1752,8 @@ fun MoviLishPlayerView(
                                             PlayerRepeatMode.OFF -> Icons.Default.Repeat
                                         },
                                         contentDescription = null,
-                                        tint = if (repeatMode != PlayerRepeatMode.OFF) Color(0xFF38BDF8) else Color(0xFF94A3B8),
-                                        modifier = Modifier.size(11.dp)
+                                        tint = if (repeatMode != PlayerRepeatMode.OFF) Color.White else DarkOnSurfaceVariant,
+                                        modifier = Modifier.size(12.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
@@ -1638,30 +1762,30 @@ fun MoviLishPlayerView(
                                             PlayerRepeatMode.REPEAT_ONE -> "ULANG: 1 VIDEO"
                                             PlayerRepeatMode.OFF -> "LANJUT: AUTO"
                                         },
-                                        color = if (repeatMode != PlayerRepeatMode.OFF) Color(0xFF38BDF8) else Color(0xFF94A3B8),
+                                        color = if (repeatMode != PlayerRepeatMode.OFF) Color.White else DarkOnSurfaceVariant,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
 
-                            // Sleep Timer Active Pill
+                            // Sleep Timer Active chip
                             if (sleepTimerState.option != SleepTimerOption.OFF) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0x33FBBF24))
-                                        .border(1.dp, Color(0x66FBBF24), RoundedCornerShape(6.dp))
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(CobaltBrand.copy(alpha = 0.85f))
+                                        .border(1.dp, CobaltBright, RoundedCornerShape(8.dp))
                                         .clickable { showSleepTimerSheet = true }
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
                                         .testTag("pill_sleep_timer")
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
                                             imageVector = Icons.Default.Bedtime,
                                             contentDescription = null,
-                                            tint = Color(0xFFFBBF24),
-                                            modifier = Modifier.size(11.dp)
+                                            tint = Color.White,
+                                            modifier = Modifier.size(12.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
@@ -1672,7 +1796,7 @@ fun MoviLishPlayerView(
                                                 val secs = (sleepTimerRemainingSeconds % 60).coerceAtLeast(0)
                                                 "TIDUR: ${mins}m ${secs}s"
                                             },
-                                            color = Color(0xFFFBBF24),
+                                            color = Color.White,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -1680,28 +1804,28 @@ fun MoviLishPlayerView(
                                 }
                             }
 
-                            // Audio Effect Pill (if boost > 0 or EQ != NORMAL or delay != 0)
+                            // Audio Effect chip
                             if (audioState.volumeBoostPercent > 0 || audioState.bassBoostPercent > 0 || audioState.equalizerPreset != SimpleEqualizerPreset.NORMAL || audioState.audioDelayMs != 0L) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0x3338BDF8))
-                                        .border(1.dp, Color(0x6638BDF8), RoundedCornerShape(6.dp))
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(CobaltBrand.copy(alpha = 0.85f))
+                                        .border(1.dp, CobaltBright, RoundedCornerShape(8.dp))
                                         .clickable { showAudioSheet = true }
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
                                         .testTag("pill_audio_effect")
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
                                             imageVector = Icons.Default.GraphicEq,
                                             contentDescription = null,
-                                            tint = Color(0xFF38BDF8),
-                                            modifier = Modifier.size(11.dp)
+                                            tint = Color.White,
+                                            modifier = Modifier.size(12.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = if (audioState.volumeBoostPercent > 0) "+${audioState.volumeBoostPercent}% BOOST" else "AUDIO FX",
-                                            color = Color(0xFF38BDF8),
+                                            color = Color.White,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold
                                         )

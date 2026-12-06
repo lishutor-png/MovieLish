@@ -44,6 +44,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.CobaltBrand
+import com.example.ui.theme.CobaltBright
+import com.example.ui.theme.CobaltSoft
+import com.example.ui.theme.DarkBackground
+import com.example.ui.theme.DarkOnSurface
+import com.example.ui.theme.DarkOnSurfaceVariant
+import com.example.ui.theme.DarkSurface
 
 @Composable
 fun AudioOnlyOverlay(
@@ -85,7 +92,7 @@ fun AudioOnlyOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF030712))
+            .background(DarkBackground)
             .testTag("audio_only_overlay"),
         contentAlignment = Alignment.Center
     ) {
@@ -96,18 +103,18 @@ fun AudioOnlyOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // Animated Headphones Artwork
+            // Headphones Artwork Container (Rounded Rectangle)
             Box(
                 modifier = Modifier
-                    .size(90.dp)
-                    .background(Color(0x1A38BDF8), CircleShape),
+                    .size(88.dp)
+                    .background(DarkSurface, RoundedCornerShape(22.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Headphones,
                     contentDescription = null,
-                    tint = Color(0xFF38BDF8),
-                    modifier = Modifier.size(48.dp)
+                    tint = CobaltBright,
+                    modifier = Modifier.size(44.dp)
                 )
             }
 
@@ -126,7 +133,7 @@ fun AudioOnlyOverlay(
                         modifier = Modifier
                             .width(6.dp)
                             .height((36 * factor).dp)
-                            .background(Color(0xFF38BDF8), RoundedCornerShape(3.dp))
+                            .background(CobaltBright, RoundedCornerShape(3.dp))
                     )
                 }
             }
@@ -134,10 +141,10 @@ fun AudioOnlyOverlay(
             Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = "Mode Hanya Audio",
-                fontSize = 13.sp,
+                text = "MODE HANYA AUDIO",
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF38BDF8),
+                color = CobaltSoft,
                 letterSpacing = 1.sp
             )
 
@@ -147,7 +154,7 @@ fun AudioOnlyOverlay(
                 text = videoTitle,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = DarkOnSurface,
                 textAlign = TextAlign.Center,
                 maxLines = 2
             )
@@ -157,7 +164,7 @@ fun AudioOnlyOverlay(
             Text(
                 text = "$currentTimeStr / $totalDurationStr",
                 fontSize = 14.sp,
-                color = Color(0xFF94A3B8),
+                color = DarkOnSurfaceVariant,
                 fontWeight = FontWeight.Medium
             )
 
@@ -170,13 +177,16 @@ fun AudioOnlyOverlay(
             ) {
                 IconButton(
                     onClick = { onSeekDelta(-10000L) },
-                    modifier = Modifier.size(52.dp).testTag("btn_audio_rewind")
+                    modifier = Modifier
+                        .size(52.dp)
+                        .background(DarkSurface, RoundedCornerShape(14.dp))
+                        .testTag("btn_audio_rewind")
                 ) {
                     Icon(
                         imageVector = Icons.Default.FastRewind,
                         contentDescription = "Mundur 10 detik",
-                        tint = Color(0xFFE2E8F0),
-                        modifier = Modifier.size(32.dp)
+                        tint = DarkOnSurface,
+                        modifier = Modifier.size(30.dp)
                     )
                 }
 
@@ -184,8 +194,8 @@ fun AudioOnlyOverlay(
 
                 Box(
                     modifier = Modifier
-                        .size(68.dp)
-                        .background(Color(0xFF0284C7), CircleShape),
+                        .size(66.dp)
+                        .background(CobaltBrand, RoundedCornerShape(18.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     IconButton(
@@ -196,7 +206,7 @@ fun AudioOnlyOverlay(
                             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = if (isPlaying) "Jeda" else "Putar",
                             tint = Color.White,
-                            modifier = Modifier.size(38.dp)
+                            modifier = Modifier.size(36.dp)
                         )
                     }
                 }
@@ -205,13 +215,16 @@ fun AudioOnlyOverlay(
 
                 IconButton(
                     onClick = { onSeekDelta(10000L) },
-                    modifier = Modifier.size(52.dp).testTag("btn_audio_forward")
+                    modifier = Modifier
+                        .size(52.dp)
+                        .background(DarkSurface, RoundedCornerShape(14.dp))
+                        .testTag("btn_audio_forward")
                 ) {
                     Icon(
                         imageVector = Icons.Default.FastForward,
                         contentDescription = "Maju 10 detik",
-                        tint = Color(0xFFE2E8F0),
-                        modifier = Modifier.size(32.dp)
+                        tint = DarkOnSurface,
+                        modifier = Modifier.size(30.dp)
                     )
                 }
             }
@@ -221,21 +234,23 @@ fun AudioOnlyOverlay(
             // Switch Back to Video Button
             Button(
                 onClick = onExitAudioOnlyMode,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier.testTag("btn_exit_audio_only")
+                colors = ButtonDefaults.buttonColors(containerColor = DarkSurface),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("btn_exit_audio_only")
             ) {
                 Icon(
                     imageVector = Icons.Default.Videocam,
                     contentDescription = null,
-                    tint = Color(0xFF38BDF8),
+                    tint = CobaltBright,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Kembali ke Tampilan Video",
                     fontSize = 13.sp,
-                    color = Color.White,
+                    color = DarkOnSurface,
                     fontWeight = FontWeight.SemiBold
                 )
             }

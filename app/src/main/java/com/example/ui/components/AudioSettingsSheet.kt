@@ -55,6 +55,17 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.AudioSettingsState
 import com.example.data.model.AudioTrackItem
 import com.example.data.model.SimpleEqualizerPreset
+import com.example.ui.theme.CinemaAmber
+import com.example.ui.theme.CobaltBrand
+import com.example.ui.theme.CobaltBright
+import com.example.ui.theme.CobaltContainerDark
+import com.example.ui.theme.CobaltSoft
+import com.example.ui.theme.DarkBackground
+import com.example.ui.theme.DarkOnSurface
+import com.example.ui.theme.DarkOnSurfaceVariant
+import com.example.ui.theme.DarkOutline
+import com.example.ui.theme.DarkSurface
+import com.example.ui.theme.DarkSurfaceVariant
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,8 +83,8 @@ fun AudioSettingsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF0F172A),
-        contentColor = Color.White,
+        containerColor = DarkBackground,
+        contentColor = DarkOnSurface,
         dragHandle = null
     ) {
         Column(
@@ -92,7 +103,7 @@ fun AudioSettingsSheet(
                     Icon(
                         imageVector = Icons.Default.GraphicEq,
                         contentDescription = null,
-                        tint = Color(0xFF38BDF8),
+                        tint = CobaltSoft,
                         modifier = Modifier.size(26.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -100,7 +111,7 @@ fun AudioSettingsSheet(
                         text = "Kontrol Audio",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = DarkOnSurface
                     )
                 }
 
@@ -111,7 +122,7 @@ fun AudioSettingsSheet(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Tutup",
-                        tint = Color(0xFF94A3B8)
+                        tint = DarkOnSurfaceVariant
                     )
                 }
             }
@@ -121,7 +132,7 @@ fun AudioSettingsSheet(
             // 1. Audio-Only Mode Card
             Card(
                 colors = CardDefaults.cardColors(
-                    containerColor = if (audioState.isAudioOnlyMode) Color(0x330284C7) else Color(0xFF1E293B)
+                    containerColor = if (audioState.isAudioOnlyMode) CobaltContainerDark else DarkSurface
                 ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -140,14 +151,15 @@ fun AudioSettingsSheet(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .background(Color(0x3338BDF8), CircleShape),
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(CobaltBrand.copy(alpha = 0.22f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Headphones,
                                 contentDescription = null,
-                                tint = Color(0xFF38BDF8),
-                                modifier = Modifier.size(22.dp)
+                                tint = CobaltSoft,
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
@@ -156,12 +168,12 @@ fun AudioSettingsSheet(
                                 text = "Mode Hanya Audio",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = DarkOnSurface
                             )
                             Text(
                                 text = "Layar hitam hemat baterai untuk mendengar audio",
                                 fontSize = 11.sp,
-                                color = Color(0xFF94A3B8)
+                                color = DarkOnSurfaceVariant
                             )
                         }
                     }
@@ -174,9 +186,9 @@ fun AudioSettingsSheet(
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFF0284C7),
-                            uncheckedThumbColor = Color(0xFF94A3B8),
-                            uncheckedTrackColor = Color(0xFF334155)
+                            checkedTrackColor = CobaltBrand,
+                            uncheckedThumbColor = DarkOnSurfaceVariant,
+                            uncheckedTrackColor = DarkSurfaceVariant
                         ),
                         modifier = Modifier.testTag("switch_audio_only_mode")
                     )
@@ -187,7 +199,7 @@ fun AudioSettingsSheet(
 
             // 2. Volume Control & Volume Boost (> 100%)
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                colors = CardDefaults.cardColors(containerColor = DarkSurface),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -202,14 +214,14 @@ fun AudioSettingsSheet(
                             Icon(
                                 imageVector = Icons.Default.VolumeUp,
                                 contentDescription = null,
-                                tint = Color(0xFF38BDF8),
+                                tint = CobaltSoft,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Volume Suara",
                                 fontSize = 13.sp,
-                                color = Color(0xFFE2E8F0),
+                                color = DarkOnSurface,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -217,7 +229,7 @@ fun AudioSettingsSheet(
                             text = "${audioState.volumePercent}%",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF38BDF8)
+                            color = CobaltSoft
                         )
                     }
 
@@ -228,9 +240,9 @@ fun AudioSettingsSheet(
                         },
                         valueRange = 0f..100f,
                         colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFF38BDF8),
-                            activeTrackColor = Color(0xFF0284C7),
-                            inactiveTrackColor = Color(0xFF334155)
+                            thumbColor = CobaltBright,
+                            activeTrackColor = CobaltBrand,
+                            inactiveTrackColor = DarkOutline
                         ),
                         modifier = Modifier.testTag("slider_volume_normal")
                     )
@@ -247,14 +259,14 @@ fun AudioSettingsSheet(
                             Icon(
                                 imageVector = Icons.Default.SurroundSound,
                                 contentDescription = null,
-                                tint = if (audioState.volumeBoostPercent > 0) Color(0xFFF59E0B) else Color(0xFF94A3B8),
+                                tint = if (audioState.volumeBoostPercent > 0) CinemaAmber else DarkOnSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Penguat Suara (Volume > 100%)",
                                 fontSize = 13.sp,
-                                color = Color(0xFFE2E8F0),
+                                color = DarkOnSurface,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -263,7 +275,7 @@ fun AudioSettingsSheet(
                             text = if (audioState.volumeBoostPercent > 0) "$totalVol% (+${audioState.volumeBoostPercent}%)" else "Mati (100%)",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (audioState.volumeBoostPercent > 0) Color(0xFFF59E0B) else Color(0xFF94A3B8)
+                            color = if (audioState.volumeBoostPercent > 0) CinemaAmber else DarkOnSurfaceVariant
                         )
                     }
 
@@ -274,9 +286,9 @@ fun AudioSettingsSheet(
                         },
                         valueRange = 0f..100f,
                         colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFFF59E0B),
+                            thumbColor = CinemaAmber,
                             activeTrackColor = Color(0xFFD97706),
-                            inactiveTrackColor = Color(0xFF334155)
+                            inactiveTrackColor = DarkOutline
                         ),
                         modifier = Modifier.testTag("slider_volume_boost")
                     )
@@ -284,7 +296,7 @@ fun AudioSettingsSheet(
                     Text(
                         text = "Amplifikasi audio software hingga 200% untuk video dengan rekaman suara kecil.",
                         fontSize = 11.sp,
-                        color = Color(0xFF64748B)
+                        color = DarkOnSurfaceVariant
                     )
                 }
             }
@@ -293,7 +305,7 @@ fun AudioSettingsSheet(
 
             // 3. Simple Equalizer & Bass Boost
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                colors = CardDefaults.cardColors(containerColor = DarkSurface),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -307,12 +319,12 @@ fun AudioSettingsSheet(
                             text = "Equalizer Sederhana",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = DarkOnSurface
                         )
                         Text(
                             text = audioState.equalizerPreset.displayName,
                             fontSize = 12.sp,
-                            color = Color(0xFF38BDF8),
+                            color = CobaltSoft,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -341,11 +353,12 @@ fun AudioSettingsSheet(
                                     )
                                 },
                                 label = { Text(preset.displayName, fontSize = 11.sp) },
+                                shape = RoundedCornerShape(10.dp),
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Color(0xFF0284C7),
+                                    selectedContainerColor = CobaltBrand,
                                     selectedLabelColor = Color.White,
-                                    containerColor = Color(0xFF0F172A),
-                                    labelColor = Color(0xFF94A3B8)
+                                    containerColor = DarkBackground,
+                                    labelColor = DarkOnSurfaceVariant
                                 )
                             )
                         }
@@ -367,11 +380,12 @@ fun AudioSettingsSheet(
                                     onUpdateAudioState(audioState.copy(equalizerPreset = preset))
                                 },
                                 label = { Text(preset.displayName, fontSize = 11.sp) },
+                                shape = RoundedCornerShape(10.dp),
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Color(0xFF0284C7),
+                                    selectedContainerColor = CobaltBrand,
                                     selectedLabelColor = Color.White,
-                                    containerColor = Color(0xFF0F172A),
-                                    labelColor = Color(0xFF94A3B8)
+                                    containerColor = DarkBackground,
+                                    labelColor = DarkOnSurfaceVariant
                                 )
                             )
                         }
@@ -388,13 +402,13 @@ fun AudioSettingsSheet(
                         Text(
                             text = "Penguat Bass (Bass Boost)",
                             fontSize = 13.sp,
-                            color = Color(0xFFE2E8F0)
+                            color = DarkOnSurface
                         )
                         Text(
                             text = "${audioState.bassBoostPercent}%",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF38BDF8)
+                            color = CobaltSoft
                         )
                     }
 
@@ -405,9 +419,9 @@ fun AudioSettingsSheet(
                         },
                         valueRange = 0f..100f,
                         colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFF38BDF8),
-                            activeTrackColor = Color(0xFF0284C7),
-                            inactiveTrackColor = Color(0xFF334155)
+                            thumbColor = CobaltBright,
+                            activeTrackColor = CobaltBrand,
+                            inactiveTrackColor = DarkOutline
                         ),
                         modifier = Modifier.testTag("slider_bass_boost")
                     )
@@ -418,7 +432,7 @@ fun AudioSettingsSheet(
 
             // 4. Audio Track Selection
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                colors = CardDefaults.cardColors(containerColor = DarkSurface),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -427,7 +441,7 @@ fun AudioSettingsSheet(
                         Icon(
                             imageVector = Icons.Default.Audiotrack,
                             contentDescription = null,
-                            tint = Color(0xFF38BDF8),
+                            tint = CobaltSoft,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -435,7 +449,7 @@ fun AudioSettingsSheet(
                             text = "Pilihan Audio Track",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = DarkOnSurface
                         )
                     }
 
@@ -445,7 +459,7 @@ fun AudioSettingsSheet(
                         Text(
                             text = "Trek audio bawaan (Stereo Default)",
                             fontSize = 13.sp,
-                            color = Color(0xFF94A3B8)
+                            color = DarkOnSurfaceVariant
                         )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -456,10 +470,10 @@ fun AudioSettingsSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(if (isSelected) Color(0x330284C7) else Color(0xFF0F172A))
+                                        .background(if (isSelected) CobaltContainerDark else DarkBackground)
                                         .border(
                                             1.dp,
-                                            if (isSelected) Color(0xFF38BDF8) else Color.Transparent,
+                                            if (isSelected) CobaltBright else Color.Transparent,
                                             RoundedCornerShape(8.dp)
                                         )
                                         .clickable { onSelectAudioTrack(track.index) }
@@ -472,13 +486,13 @@ fun AudioSettingsSheet(
                                             text = track.title,
                                             fontSize = 13.sp,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            color = Color.White
+                                            color = DarkOnSurface
                                         )
                                         if (track.language.isNotEmpty()) {
                                             Text(
                                                 text = "Bahasa: ${track.language}",
                                                 fontSize = 11.sp,
-                                                color = Color(0xFF94A3B8)
+                                                color = DarkOnSurfaceVariant
                                             )
                                         }
                                     }
@@ -487,7 +501,7 @@ fun AudioSettingsSheet(
                                         Icon(
                                             imageVector = Icons.Default.Check,
                                             contentDescription = "Dipilih",
-                                            tint = Color(0xFF38BDF8),
+                                            tint = CobaltSoft,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -502,7 +516,7 @@ fun AudioSettingsSheet(
 
             // 5. Audio Synchronization (Delay Sync Offset)
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                colors = CardDefaults.cardColors(containerColor = DarkSurface),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -516,7 +530,7 @@ fun AudioSettingsSheet(
                             Icon(
                                 imageVector = Icons.Default.Sync,
                                 contentDescription = null,
-                                tint = Color(0xFF38BDF8),
+                                tint = CobaltSoft,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -524,7 +538,7 @@ fun AudioSettingsSheet(
                                 text = "Sinkronisasi Audio",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = DarkOnSurface
                             )
                         }
 
@@ -532,7 +546,7 @@ fun AudioSettingsSheet(
                             text = if (audioState.audioDelayMs == 0L) "Sinkron (0 ms)" else "${if (audioState.audioDelayMs > 0) "+" else ""}${audioState.audioDelayMs} ms",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (audioState.audioDelayMs != 0L) Color(0xFFF59E0B) else Color(0xFF38BDF8)
+                            color = if (audioState.audioDelayMs != 0L) CinemaAmber else CobaltSoft
                         )
                     }
 
@@ -547,28 +561,31 @@ fun AudioSettingsSheet(
                             onClick = {
                                 onUpdateAudioState(audioState.copy(audioDelayMs = audioState.audioDelayMs - 50L))
                             },
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("-50 ms", fontSize = 12.sp, color = Color.White)
+                            Text("-50 ms", fontSize = 12.sp, color = DarkOnSurface)
                         }
 
                         Button(
                             onClick = {
                                 onUpdateAudioState(audioState.copy(audioDelayMs = 0L))
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceVariant),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Reset (0)", fontSize = 12.sp, color = Color.White)
+                            Text("Reset (0)", fontSize = 12.sp, color = DarkOnSurface)
                         }
 
                         OutlinedButton(
                             onClick = {
                                 onUpdateAudioState(audioState.copy(audioDelayMs = audioState.audioDelayMs + 50L))
                             },
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("+50 ms", fontSize = 12.sp, color = Color.White)
+                            Text("+50 ms", fontSize = 12.sp, color = DarkOnSurface)
                         }
                     }
 
@@ -576,7 +593,7 @@ fun AudioSettingsSheet(
                     Text(
                         text = "Atur keterlambatan suara jika audio mendahului atau tertinggal dari video.",
                         fontSize = 11.sp,
-                        color = Color(0xFF64748B)
+                        color = DarkOnSurfaceVariant
                     )
                 }
             }

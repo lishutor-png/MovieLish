@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/img_movilish_app_icon_1789259550185"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Centered inside 66dp safe zone (21..87) -->
+    <path
+        android:fillColor="#3164E1"
+        android:pathData="M26,24.25 L54,47.5 L65.25,38.16 L65.25,54.66 L54,64 L38.75,51.34 L38.75,83.75 L26,83.75 Z" />
+    <path
+        android:fillColor="#3164E1"
+        android:pathData="M82,24.25 L82,83.75 L42.75,83.75 L42.75,71 L69.25,71 L69.25,34.84 Z" />
+</vector>

@@ -48,6 +48,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.player.GestureType
 import com.example.player.PlayerGestureHudState
+import com.example.ui.theme.CinemaAmber
+import com.example.ui.theme.CobaltBright
+import com.example.ui.theme.CobaltSoft
+import com.example.ui.theme.DarkBackground
+import com.example.ui.theme.DarkOnSurfaceVariant
 
 @Composable
 fun GestureHudOverlay(
@@ -70,8 +75,8 @@ fun GestureHudOverlay(
 
             Box(
                 modifier = Modifier
-                    .background(Color(0xCC090D16), RoundedCornerShape(20.dp))
-                    .border(1.dp, Color(0x3338BDF8), RoundedCornerShape(20.dp))
+                    .background(DarkBackground.copy(alpha = 0.85f), RoundedCornerShape(20.dp))
+                    .border(1.dp, CobaltBright.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
                     .padding(horizontal = 24.dp, vertical = 20.dp)
                     .testTag(if (isBrightness) "hud_brightness" else "hud_volume"),
                 contentAlignment = Alignment.Center
@@ -93,7 +98,7 @@ fun GestureHudOverlay(
                     Icon(
                         imageVector = icon,
                         contentDescription = if (isBrightness) "Kecerahan" else "Volume",
-                        tint = if (isBrightness) Color(0xFFFBBF24) else Color(0xFF38BDF8),
+                        tint = if (isBrightness) CinemaAmber else CobaltSoft,
                         modifier = Modifier.size(36.dp)
                     )
 
@@ -114,7 +119,7 @@ fun GestureHudOverlay(
                             .width(130.dp)
                             .height(6.dp)
                             .clip(RoundedCornerShape(3.dp)),
-                        color = if (isBrightness) Color(0xFFFBBF24) else Color(0xFF38BDF8),
+                        color = if (isBrightness) CinemaAmber else CobaltBright,
                         trackColor = Color(0x33FFFFFF)
                     )
                 }
@@ -132,8 +137,8 @@ fun GestureHudOverlay(
 
             Box(
                 modifier = Modifier
-                    .background(Color(0xCC090D16), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0x3338BDF8), RoundedCornerShape(16.dp))
+                    .background(DarkBackground.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
+                    .border(1.dp, CobaltBright.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
                     .padding(horizontal = 24.dp, vertical = 16.dp)
                     .testTag("hud_seek"),
                 contentAlignment = Alignment.Center
@@ -145,7 +150,7 @@ fun GestureHudOverlay(
                     Icon(
                         imageVector = if (deltaSec >= 0) Icons.Default.FastForward else Icons.Default.FastRewind,
                         contentDescription = "Seek",
-                        tint = Color(0xFF38BDF8),
+                        tint = CobaltSoft,
                         modifier = Modifier.size(28.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -158,7 +163,7 @@ fun GestureHudOverlay(
                         )
                         Text(
                             text = "Geser: $deltaPrefix",
-                            color = Color(0xFF94A3B8),
+                            color = DarkOnSurfaceVariant,
                             fontSize = 13.sp
                         )
                     }
@@ -174,8 +179,8 @@ fun GestureHudOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .background(Color(0xCC090D16), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0x4438BDF8), RoundedCornerShape(16.dp))
+                    .background(DarkBackground.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
+                    .border(1.dp, CobaltBright.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
                     .padding(horizontal = 24.dp, vertical = 16.dp)
                     .testTag("hud_aspect_ratio"),
                 contentAlignment = Alignment.Center
@@ -187,7 +192,7 @@ fun GestureHudOverlay(
                     Icon(
                         imageVector = Icons.Default.AspectRatio,
                         contentDescription = "Rasio Layar",
-                        tint = Color(0xFF38BDF8),
+                        tint = CobaltSoft,
                         modifier = Modifier.size(28.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -209,8 +214,8 @@ fun GestureHudOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .background(Color(0xEE090D16), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(16.dp))
+                    .background(DarkBackground.copy(alpha = 0.92f), RoundedCornerShape(16.dp))
+                    .border(1.dp, CobaltBright, RoundedCornerShape(16.dp))
                     .padding(horizontal = 24.dp, vertical = 16.dp)
                     .testTag("hud_orientation_info"),
                 contentAlignment = Alignment.Center
@@ -222,7 +227,7 @@ fun GestureHudOverlay(
                     Icon(
                         imageVector = Icons.Default.ScreenRotation,
                         contentDescription = "Orientasi Layar",
-                        tint = Color(0xFF38BDF8),
+                        tint = CobaltSoft,
                         modifier = Modifier.size(28.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -245,8 +250,8 @@ fun GestureHudOverlay(
             val isLockedMsg = hudState.message.contains("Terkunci", ignoreCase = true)
             Box(
                 modifier = Modifier
-                    .background(Color(0xCC090D16), RoundedCornerShape(16.dp))
-                    .border(1.dp, if (isLockedMsg) Color(0x66FBBF24) else Color(0x6638BDF8), RoundedCornerShape(16.dp))
+                    .background(DarkBackground.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
+                    .border(1.dp, if (isLockedMsg) CinemaAmber.copy(alpha = 0.45f) else CobaltBright.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                     .padding(horizontal = 24.dp, vertical = 16.dp)
                     .testTag("hud_lock_info"),
                 contentAlignment = Alignment.Center
@@ -258,7 +263,7 @@ fun GestureHudOverlay(
                     Icon(
                         imageVector = if (isLockedMsg) Icons.Default.Lock else Icons.Default.LockOpen,
                         contentDescription = "Status Kunci",
-                        tint = if (isLockedMsg) Color(0xFFFBBF24) else Color(0xFF38BDF8),
+                        tint = if (isLockedMsg) CinemaAmber else CobaltSoft,
                         modifier = Modifier.size(28.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -280,8 +285,8 @@ fun GestureHudOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .background(Color(0xEE090D16), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(16.dp))
+                    .background(DarkBackground.copy(alpha = 0.92f), RoundedCornerShape(16.dp))
+                    .border(1.dp, CobaltBright, RoundedCornerShape(16.dp))
                     .padding(horizontal = 24.dp, vertical = 16.dp)
                     .testTag("hud_sleep_timer_info"),
                 contentAlignment = Alignment.Center
@@ -293,7 +298,7 @@ fun GestureHudOverlay(
                     Icon(
                         imageVector = Icons.Default.Bedtime,
                         contentDescription = "Timer Tidur",
-                        tint = Color(0xFF38BDF8),
+                        tint = CobaltSoft,
                         modifier = Modifier.size(28.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -315,8 +320,8 @@ fun GestureHudOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .background(Color(0xEE090D16), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(16.dp))
+                    .background(DarkBackground.copy(alpha = 0.92f), RoundedCornerShape(16.dp))
+                    .border(1.dp, CobaltBright, RoundedCornerShape(16.dp))
                     .padding(horizontal = 24.dp, vertical = 16.dp)
                     .testTag("hud_audio_info"),
                 contentAlignment = Alignment.Center
@@ -328,7 +333,7 @@ fun GestureHudOverlay(
                     Icon(
                         imageVector = if (hudState.gestureType == GestureType.AUDIO_TRACK) Icons.Default.Audiotrack else Icons.Default.GraphicEq,
                         contentDescription = "Audio Info",
-                        tint = Color(0xFF38BDF8),
+                        tint = CobaltSoft,
                         modifier = Modifier.size(28.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -350,8 +355,8 @@ fun GestureHudOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .background(Color(0xEE090D16), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(16.dp))
+                    .background(DarkBackground.copy(alpha = 0.92f), RoundedCornerShape(16.dp))
+                    .border(1.dp, CobaltBright, RoundedCornerShape(16.dp))
                     .padding(horizontal = 24.dp, vertical = 16.dp)
                     .testTag("hud_repeat_mode_info"),
                 contentAlignment = Alignment.Center
@@ -363,7 +368,7 @@ fun GestureHudOverlay(
                     Icon(
                         imageVector = Icons.Default.Repeat,
                         contentDescription = "Mode Putar",
-                        tint = Color(0xFF38BDF8),
+                        tint = CobaltSoft,
                         modifier = Modifier.size(28.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -387,10 +392,10 @@ fun GestureHudOverlay(
             val isForward = (doubleTapSeekDelta ?: 0L) > 0
             Box(
                 modifier = Modifier
-                    .padding(horizontal = 40.dp)
-                    .background(Color(0xDD090D16), RoundedCornerShape(24.dp))
-                    .border(1.5.dp, Color(0xFF38BDF8), RoundedCornerShape(24.dp))
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = 36.dp)
+                    .background(DarkBackground.copy(alpha = 0.90f), RoundedCornerShape(14.dp))
+                    .border(1.dp, CobaltBright.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
                     .testTag(if (isForward) "hud_double_tap_forward" else "hud_double_tap_rewind"),
                 contentAlignment = Alignment.Center
             ) {
@@ -398,15 +403,15 @@ fun GestureHudOverlay(
                     Icon(
                         imageVector = if (isForward) Icons.Default.FastForward else Icons.Default.FastRewind,
                         contentDescription = "Double tap 10s",
-                        tint = Color(0xFF38BDF8),
-                        modifier = Modifier.size(30.dp)
+                        tint = CobaltBright,
+                        modifier = Modifier.size(28.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (isForward) "+10 Detik" else "-10 Detik",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
+                        fontSize = 14.sp
                     )
                 }
             }

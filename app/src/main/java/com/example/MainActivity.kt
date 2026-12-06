@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -30,7 +31,9 @@ import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -349,26 +352,34 @@ fun MoviLishApp(
 
     // 2. If Private Folder is open, show the private vault screen
     if (isVaultOpen) {
-        HiddenVaultScreen(
-            folderName = vaultFolderName,
-            videos = vaultVideos,
-            isLoading = isVaultLoading,
-            onPlayVideo = { video ->
-                viewModel.playMedia(video, isPrivate = true)
-            },
-            onChangeFolder = {
-                hiddenFolderPickerLauncher.launch(null)
-            },
-            onRefresh = {
-                viewModel.refreshVault()
-            },
-            onClose = {
-                viewModel.closeVault()
-            },
-            onDeleteVideo = { video ->
-                viewModel.deleteHiddenVideo(video)
-            }
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            HiddenVaultScreen(
+                folderName = vaultFolderName,
+                videos = vaultVideos,
+                isLoading = isVaultLoading,
+                onPlayVideo = { video ->
+                    viewModel.playMedia(video, isPrivate = true)
+                },
+                onChangeFolder = {
+                    hiddenFolderPickerLauncher.launch(null)
+                },
+                onRefresh = {
+                    viewModel.refreshVault()
+                },
+                onClose = {
+                    viewModel.closeVault()
+                },
+                onDeleteVideo = { video ->
+                    viewModel.deleteHiddenVideo(video)
+                }
+            )
+        }
         return
     }
 
@@ -377,7 +388,13 @@ fun MoviLishApp(
         val seriesEpisodes = remember(allMedia, selectedSeriesName) {
             allMedia.filter { it.seriesName == selectedSeriesName }
         }
-        Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
             TvSeriesDetailScreen(
                 seriesName = selectedSeriesName!!,
                 episodes = seriesEpisodes,
@@ -390,98 +407,113 @@ fun MoviLishApp(
     }
 
     // Main App Shell
+    val navColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = com.example.ui.theme.PureWhite,
+        selectedTextColor = com.example.ui.theme.BrightBlue,
+        indicatorColor = com.example.ui.theme.ElectricBlue,
+        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar(
-                containerColor = if (nightMode == NightModeOption.AMOLED_BLACK) Color.Black else Color(0xFF0F172A),
-                contentColor = Color.White,
-                tonalElevation = 0.dp,
-                modifier = Modifier.testTag("main_bottom_nav")
-            ) {
-                // Tab 0: Library / Pustaka
-                NavigationBarItem(
-                    selected = currentTab == 0,
-                    onClick = { currentTab = 0 },
-                    icon = {
-                        Icon(
-                            imageVector = if (currentTab == 0) Icons.Filled.Movie else Icons.Outlined.Movie,
-                            contentDescription = "Pustaka"
-                        )
-                    },
-                    label = { Text("Pustaka", fontSize = 11.sp) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color(0xFF38BDF8),
-                        selectedTextColor = Color(0xFF38BDF8),
-                        indicatorColor = Color(0x3338BDF8),
-                        unselectedIconColor = Color(0xFF64748B),
-                        unselectedTextColor = Color(0xFF64748B)
-                    ),
-                    modifier = Modifier.testTag("nav_library")
+            Column {
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant
                 )
+                NavigationBar(
+                    containerColor = if (nightMode == NightModeOption.AMOLED_BLACK) Color.Black else MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.testTag("main_bottom_nav")
+                ) {
+                    // Tab 0: Library / Pustaka
+                    NavigationBarItem(
+                        selected = currentTab == 0,
+                        onClick = { currentTab = 0 },
+                        icon = {
+                            Icon(
+                                imageVector = if (currentTab == 0) Icons.Filled.Movie else Icons.Outlined.Movie,
+                                contentDescription = "Pustaka"
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "Pustaka",
+                                fontSize = 11.sp,
+                                fontWeight = if (currentTab == 0) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal
+                            )
+                        },
+                        colors = navColors,
+                        modifier = Modifier.testTag("nav_library")
+                    )
 
-                // Tab 1: Cloud Storage
-                NavigationBarItem(
-                    selected = currentTab == 1,
-                    onClick = { currentTab = 1 },
-                    icon = {
-                        Icon(
-                            imageVector = if (currentTab == 1) Icons.Filled.Cloud else Icons.Outlined.Cloud,
-                            contentDescription = "Cloud"
-                        )
-                    },
-                    label = { Text("Cloud", fontSize = 11.sp) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color(0xFF38BDF8),
-                        selectedTextColor = Color(0xFF38BDF8),
-                        indicatorColor = Color(0x3338BDF8),
-                        unselectedIconColor = Color(0xFF64748B),
-                        unselectedTextColor = Color(0xFF64748B)
-                    ),
-                    modifier = Modifier.testTag("nav_cloud")
-                )
+                    // Tab 1: Cloud Storage
+                    NavigationBarItem(
+                        selected = currentTab == 1,
+                        onClick = { currentTab = 1 },
+                        icon = {
+                            Icon(
+                                imageVector = if (currentTab == 1) Icons.Filled.Cloud else Icons.Outlined.Cloud,
+                                contentDescription = "Cloud"
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "Cloud",
+                                fontSize = 11.sp,
+                                fontWeight = if (currentTab == 1) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal
+                            )
+                        },
+                        colors = navColors,
+                        modifier = Modifier.testTag("nav_cloud")
+                    )
 
-                // Tab 2: Offline Player
-                NavigationBarItem(
-                    selected = currentTab == 2,
-                    onClick = { currentTab = 2 },
-                    icon = {
-                        Icon(
-                            imageVector = if (currentTab == 2) Icons.Filled.DownloadDone else Icons.Outlined.DownloadDone,
-                            contentDescription = "Offline"
-                        )
-                    },
-                    label = { Text("Offline", fontSize = 11.sp) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color(0xFF38BDF8),
-                        selectedTextColor = Color(0xFF38BDF8),
-                        indicatorColor = Color(0x3338BDF8),
-                        unselectedIconColor = Color(0xFF64748B),
-                        unselectedTextColor = Color(0xFF64748B)
-                    ),
-                    modifier = Modifier.testTag("nav_offline")
-                )
+                    // Tab 2: Offline Player
+                    NavigationBarItem(
+                        selected = currentTab == 2,
+                        onClick = { currentTab = 2 },
+                        icon = {
+                            Icon(
+                                imageVector = if (currentTab == 2) Icons.Filled.DownloadDone else Icons.Outlined.DownloadDone,
+                                contentDescription = "Offline"
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "Offline",
+                                fontSize = 11.sp,
+                                fontWeight = if (currentTab == 2) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal
+                            )
+                        },
+                        colors = navColors,
+                        modifier = Modifier.testTag("nav_offline")
+                    )
 
-                // Tab 3: Settings
-                NavigationBarItem(
-                    selected = currentTab == 3,
-                    onClick = { currentTab = 3 },
-                    icon = {
-                        Icon(
-                            imageVector = if (currentTab == 3) Icons.Filled.Settings else Icons.Outlined.Settings,
-                            contentDescription = "Pengaturan"
-                        )
-                    },
-                    label = { Text("Pengaturan", fontSize = 11.sp) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color(0xFF38BDF8),
-                        selectedTextColor = Color(0xFF38BDF8),
-                        indicatorColor = Color(0x3338BDF8),
-                        unselectedIconColor = Color(0xFF64748B),
-                        unselectedTextColor = Color(0xFF64748B)
-                    ),
-                    modifier = Modifier.testTag("nav_settings")
-                )
+                    // Tab 3: Settings
+                    NavigationBarItem(
+                        selected = currentTab == 3,
+                        onClick = { currentTab = 3 },
+                        icon = {
+                            Icon(
+                                imageVector = if (currentTab == 3) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                contentDescription = "Pengaturan"
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "Pengaturan",
+                                fontSize = 11.sp,
+                                fontWeight = if (currentTab == 3) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal
+                            )
+                        },
+                        colors = navColors,
+                        modifier = Modifier.testTag("nav_settings")
+                    )
+                }
             }
         }
     ) { innerPadding ->
