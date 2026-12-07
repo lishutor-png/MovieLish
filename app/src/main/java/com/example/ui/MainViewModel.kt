@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.result.IntentSenderRequest
 import androidx.lifecycle.AndroidViewModel
@@ -16,10 +17,12 @@ import com.example.data.model.SubtitleTrack
 import com.example.data.repository.DeleteMediaResult
 import com.example.data.repository.MediaRepository
 import com.example.data.repository.RenameMediaResult
+import com.example.data.repository.SmartMediaScanner
 import com.example.data.vault.HiddenVaultManager
 import com.example.util.NaturalOrderComparator
 import com.example.util.VideoThumbnailHelper
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,6 +32,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class NightModeOption {
     DARK,
@@ -84,11 +88,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isPrivateSession = MutableStateFlow(false)
     val isPrivateSession = _isPrivateSession.asStateFlow()
 
+    private val _isExternalSession = MutableStateFlow(false)
+    val isExternalSession = _isExternalSession.asStateFlow()
+
+    private var lastExternalUri: String? = null
+    private var lastExternalDispatchMs: Long = 0L
+
     private val _isInPipMode = MutableStateFlow(false)
     val isInPipMode = _isInPipMode.asStateFlow()
 
     private val _isBackgroundPlayEnabled = MutableStateFlow(true)
     val isBackgroundPlayEnabled = _isBackgroundPlayEnabled.asStateFlow()
+
+    companion object {
+        const val EXTRA_EXTERNAL_INTENT_HANDLED = "com.example.movilish.EXTRA_EXTERNAL_INTENT_HANDLED"
+    }
 
     // Hidden Folder Vault State
     private val _isVaultOpen = MutableStateFlow(false)
@@ -257,6 +271,57 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return tracks
     }
 
+    fun openExternalVideoIntent(intent: Intent?): Boolean {
+        if (intent == null || intent.action != Intent.ACTION_VIEW) return false
+        if (intent.getBooleanExtra(EXTRA_EXTERNAL_INTENT_HANDLED, false)) return false
+
+        val uri = intent.data ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+        intent.putExtra(EXTRA_EXTERNAL_INTENT_HANDLED, true)
+        if (uri == null) {
+            _scanMessage.value = "Berkas video dari File Manager tidak ditemukan."
+            return false
+        }
+
+        val uriStr = uri.toString()
+        val now = System.currentTimeMillis()
+        // Prevent duplicate playback when the exact same URI intent arrives twice rapidly
+        if (_activePlayingMedia.value?.fileUri == uriStr && (now - lastExternalDispatchMs) < 1000L) {
+            return true
+        }
+        lastExternalUri = uriStr
+        lastExternalDispatchMs = now
+
+        val app = getApplication<Application>()
+        if ((intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0) {
+            try {
+                app.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {}
+        }
+
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                SmartMediaScanner.resolveExternalVideoFromUri(app, uri)
+            }
+            when (result) {
+                is SmartMediaScanner.ExternalVideoResolveResult.Success -> {
+                    _isPrivateSession.value = false
+                    _isExternalSession.value = true
+                    _initialResumePositionMs.value = 0L
+                    _activeSubtitleTracks.value = emptyList()
+                    _subtitleConfig.value = _subtitleConfig.value.copy(isCustomForVideo = false)
+                    _activePlayingMedia.value = result.media
+                }
+                is SmartMediaScanner.ExternalVideoResolveResult.UnsupportedOrError -> {
+                    _scanMessage.value = result.message
+                }
+            }
+        }
+        return true
+    }
+
     fun playMedia(media: MediaItemEntity, isPrivate: Boolean = false) {
         viewModelScope.launch {
             // Verify if local video still exists on device storage
@@ -269,6 +334,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
+            _isExternalSession.value = false
             _isPrivateSession.value = isPrivate
             val lastPos = if (isPrivate) 0L else (repository.getWatchPosition(media.id)?.positionMs ?: 0L)
             _initialResumePositionMs.value = lastPos
@@ -457,12 +523,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun closePlayer() {
         _activePlayingMedia.value = null
         _isPrivateSession.value = false
+        _isExternalSession.value = false
         _isInPipMode.value = false
     }
 
     fun savePlaybackPosition(positionMs: Long, durationMs: Long, isCompleted: Boolean) {
-        // Videos played from hidden folder vault NEVER save to Continue Watching
-        if (_isPrivateSession.value) return
+        // Videos played from hidden folder vault or temporary File Manager URIs NEVER save to Continue Watching
+        if (_isPrivateSession.value || _isExternalSession.value) return
         val media = _activePlayingMedia.value ?: return
         viewModelScope.launch {
             repository.saveWatchPosition(

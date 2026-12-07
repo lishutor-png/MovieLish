@@ -314,6 +314,114 @@ object SmartMediaScanner {
         return list
     }
 
+    sealed class ExternalVideoResolveResult {
+        data class Success(val media: MediaItemEntity) : ExternalVideoResolveResult()
+        data class UnsupportedOrError(val message: String) : ExternalVideoResolveResult()
+    }
+
+    private val SUPPORTED_VIDEO_EXTENSIONS = setOf(
+        "mp4", "mkv", "webm", "3gp", "3gpp", "avi", "mov", "m4v", "ts", "mts", "m2ts", "flv", "wmv", "mpeg", "mpg"
+    )
+
+    fun resolveExternalVideoFromUri(context: Context, uri: Uri): ExternalVideoResolveResult {
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != ContentResolver.SCHEME_CONTENT && scheme != ContentResolver.SCHEME_FILE) {
+            return ExternalVideoResolveResult.UnsupportedOrError(
+                "Sumber video (${scheme ?: "tidak dikenal"}) tidak didukung."
+            )
+        }
+
+        val mimeType = try {
+            context.contentResolver.getType(uri)?.lowercase()
+        } catch (_: Exception) {
+            null
+        }
+
+        var displayName: String? = null
+        var sizeBytes = 0L
+
+        if (scheme == ContentResolver.SCHEME_CONTENT) {
+            try {
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (nameIndex != -1) displayName = cursor.getString(nameIndex)
+                        if (sizeIndex != -1 && !cursor.isNull(sizeIndex)) sizeBytes = cursor.getLong(sizeIndex)
+                    }
+                }
+            } catch (e: SecurityException) {
+                return ExternalVideoResolveResult.UnsupportedOrError(
+                    "Izin akses ke berkas video ini ditolak oleh aplikasi sumber."
+                )
+            } catch (_: Exception) {}
+        } else if (scheme == ContentResolver.SCHEME_FILE && uri.path != null) {
+            val file = java.io.File(uri.path!!)
+            if (!file.exists()) {
+                return ExternalVideoResolveResult.UnsupportedOrError(
+                    "Berkas video tidak ditemukan di penyimpanan perangkat."
+                )
+            }
+            displayName = file.name
+            sizeBytes = file.length()
+        }
+
+        val resolvedName = displayName?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: "Video Eksternal"
+
+        val extFromName = resolvedName.substringAfterLast('.', "").lowercase()
+        val isSupportedMime = mimeType == null ||
+            mimeType.startsWith("video/") ||
+            mimeType == "application/x-matroska" ||
+            mimeType == "application/octet-stream" ||
+            mimeType == "application/mp4"
+
+        if (!isSupportedMime && extFromName !in SUPPORTED_VIDEO_EXTENSIONS) {
+            return ExternalVideoResolveResult.UnsupportedOrError(
+                "Format berkas ($mimeType) tidak didukung sebagai video oleh Movie Lish."
+            )
+        }
+
+        // Verify the ContentResolver stream can actually be opened before playback
+        if (scheme == ContentResolver.SCHEME_CONTENT) {
+            val canOpen = try {
+                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true }
+                    ?: (context.contentResolver.openInputStream(uri)?.use { true } ?: false)
+            } catch (_: SecurityException) {
+                return ExternalVideoResolveResult.UnsupportedOrError(
+                    "Izin membaca berkas video eksternal tidak tersedia."
+                )
+            } catch (_: Exception) {
+                false
+            }
+            if (!canOpen) {
+                return ExternalVideoResolveResult.UnsupportedOrError(
+                    "Berkas video tidak dapat dibuka atau sudah dipindahkan."
+                )
+            }
+        }
+
+        val media = buildMediaItemFromUriMetadata(
+            context = context,
+            uri = uri,
+            displayName = resolvedName,
+            sizeBytes = sizeBytes,
+            mimeType = mimeType,
+            idPrefix = "external"
+        ) ?: return ExternalVideoResolveResult.UnsupportedOrError(
+            "Gagal membaca metadata berkas video."
+        )
+
+        return ExternalVideoResolveResult.Success(media)
+    }
+
     /**
      * Creates a MediaItemEntity from a user-picked content Uri (e.g. from File Picker)
      */
@@ -331,29 +439,87 @@ object SmartMediaScanner {
                 }
             }
 
+            val mimeType = try {
+                context.contentResolver.getType(uri)
+            } catch (_: Exception) {
+                null
+            }
+
+            buildMediaItemFromUriMetadata(
+                context = context,
+                uri = uri,
+                displayName = displayName,
+                sizeBytes = sizeBytes,
+                mimeType = mimeType,
+                idPrefix = "picked"
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    private fun buildMediaItemFromUriMetadata(
+        context: Context,
+        uri: Uri,
+        displayName: String,
+        sizeBytes: Long,
+        mimeType: String?,
+        idPrefix: String
+    ): MediaItemEntity? {
+        return try {
             var durationMs = 0L
             try {
                 val retriever = MediaMetadataRetriever()
-                retriever.setDataSource(context, uri)
-                val durStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                durationMs = durStr?.toLongOrNull() ?: 0L
-                retriever.release()
+                try {
+                    if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
+                        val fdSet = try {
+                            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                                retriever.setDataSource(pfd.fileDescriptor)
+                                true
+                            } ?: false
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (!fdSet) {
+                            retriever.setDataSource(context, uri)
+                        }
+                    } else if (uri.scheme == ContentResolver.SCHEME_FILE && uri.path != null) {
+                        retriever.setDataSource(uri.path)
+                    } else {
+                        retriever.setDataSource(context, uri)
+                    }
+                    val durStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    durationMs = durStr?.toLongOrNull() ?: 0L
+                } finally {
+                    retriever.release()
+                }
             } catch (_: Exception) {}
 
             val meta = parseFilename(displayName)
+            val resolvedFormat = when {
+                displayName.contains('.') -> meta.format
+                mimeType != null -> formatFromMimeType(mimeType)
+                else -> meta.format
+            }
             val sizeFormatted = formatFileSize(sizeBytes)
 
-            // Extract folder hint if possible from uri path
             val folderHint = try {
                 val path = uri.path ?: ""
                 val segments = path.split("/")
-                if (segments.size > 2) segments[segments.size - 2] else "Impor Manual"
+                if (segments.size > 2) segments[segments.size - 2] else "File Manager"
             } catch (_: Exception) {
-                "Impor Manual"
+                "File Manager"
+            }
+
+            val stableId = if (idPrefix == "external") {
+                "external_${uri.toString().hashCode()}"
+            } else {
+                "picked_${UUID.randomUUID()}"
             }
 
             MediaItemEntity(
-                id = "picked_${UUID.randomUUID()}",
+                id = stableId,
                 title = meta.title,
                 mediaType = meta.mediaType,
                 seriesName = meta.seriesName,
@@ -361,19 +527,34 @@ object SmartMediaScanner {
                 episodeNumber = meta.episodeNumber,
                 episodeTitle = meta.episodeTitle,
                 fileUri = uri.toString(),
-                format = meta.format,
+                format = resolvedFormat,
                 durationMs = durationMs,
                 mediaSource = MediaSource.LOCAL,
                 isOfflineAvailable = true,
                 releaseYear = meta.releaseYear,
                 fileSizeFormatted = sizeFormatted,
                 dateAdded = System.currentTimeMillis(),
-                folderName = if (folderHint.isNotBlank() && !folderHint.startsWith("primary") && !folderHint.contains(":")) folderHint else "Impor Manual",
-                folderPath = uri.path
+                folderName = if (folderHint.isNotBlank() && !folderHint.startsWith("primary") && !folderHint.contains(":")) folderHint else "File Manager",
+                folderPath = null
             )
         } catch (e: Exception) {
             e.printStackTrace()
             null
+        }
+    }
+
+    private fun formatFromMimeType(mimeType: String): String {
+        return when (mimeType.lowercase()) {
+            "video/mp4" -> "MP4"
+            "video/x-matroska" -> "MKV"
+            "video/webm" -> "WEBM"
+            "video/3gpp" -> "3GP"
+            "video/avi", "video/x-msvideo", "video/msvideo" -> "AVI"
+            "video/quicktime" -> "MOV"
+            "video/mp2t" -> "TS"
+            "video/x-flv" -> "FLV"
+            "video/x-ms-wmv" -> "WMV"
+            else -> mimeType.substringAfter('/', "VIDEO").uppercase().take(8)
         }
     }
 

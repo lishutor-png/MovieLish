@@ -40,12 +40,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.GraphicEq
@@ -164,6 +164,7 @@ fun MoviLishPlayerView(
     var isPrepared by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
+    var playbackErrorMessage by remember { mutableStateOf<String?>(null) }
     var currentPositionMs by remember { mutableLongStateOf(initialPositionMs) }
     var totalDurationMs by remember { mutableLongStateOf(media.durationMs) }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
@@ -232,6 +233,7 @@ fun MoviLishPlayerView(
 
     // Gesture State
     var gestureHudState by remember { mutableStateOf(PlayerGestureHudState()) }
+    var isGestureDragging by remember { mutableStateOf(false) }
     var doubleTapSeekDelta by remember { mutableStateOf<Long?>(null) }
 
     val coroutineScope = rememberCoroutineScope()
@@ -472,10 +474,17 @@ fun MoviLishPlayerView(
         }
     }
 
-    // Dismiss HUD after gesture ends
-    LaunchedEffect(gestureHudState.isVisible) {
-        if (gestureHudState.isVisible) {
-            delay(1200)
+    // Dismiss HUD smoothly after user stops interacting
+    LaunchedEffect(
+        gestureHudState.isVisible,
+        gestureHudState.gestureType,
+        gestureHudState.valuePercent,
+        gestureHudState.seekTargetMs,
+        gestureHudState.message,
+        isGestureDragging
+    ) {
+        if (gestureHudState.isVisible && !isGestureDragging) {
+            delay(1000)
             gestureHudState = gestureHudState.copy(isVisible = false)
         }
     }
@@ -551,12 +560,17 @@ fun MoviLishPlayerView(
                             val player = MediaPlayer().apply {
                                 setSurface(surface)
                                 try {
+                                    playbackErrorMessage = null
                                     val uri = Uri.parse(media.fileUri)
                                     if (media.fileUri.startsWith("content://")) {
                                         var setSuccess = false
                                         try {
                                             ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
-                                                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                                                if (afd.length >= 0L) {
+                                                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                                                } else {
+                                                    setDataSource(afd.fileDescriptor)
+                                                }
                                                 setSuccess = true
                                             }
                                         } catch (_: Exception) {}
@@ -569,8 +583,33 @@ fun MoviLishPlayerView(
                                         setDataSource(ctx, uri)
                                     }
                                     prepareAsync()
+                                } catch (e: SecurityException) {
+                                    e.printStackTrace()
+                                    isBuffering = false
+                                    isPlaying = false
+                                    playbackErrorMessage = "Izin membaca berkas video ditolak atau kedaluwarsa."
                                 } catch (e: Exception) {
                                     e.printStackTrace()
+                                    isBuffering = false
+                                    isPlaying = false
+                                    playbackErrorMessage = "Format video tidak didukung atau berkas tidak dapat diputar."
+                                }
+                                setOnErrorListener { _, what, extra ->
+                                    isBuffering = false
+                                    isPlaying = false
+                                    isPrepared = false
+                                    playbackErrorMessage = when {
+                                        extra == MediaPlayer.MEDIA_ERROR_UNSUPPORTED ||
+                                            extra == MediaPlayer.MEDIA_ERROR_MALFORMED ->
+                                            "Format atau codec video tidak didukung oleh perangkat ini."
+                                        extra == MediaPlayer.MEDIA_ERROR_IO ->
+                                            "Berkas video tidak dapat dibaca dari penyimpanan."
+                                        what == MediaPlayer.MEDIA_ERROR_SERVER_DIED ->
+                                            "Layanan pemutar sistem terhenti. Silakan buka kembali video."
+                                        else ->
+                                            "Format video tidak didukung atau berkas rusak."
+                                    }
+                                    true
                                 }
                                 setOnVideoSizeChangedListener { _, w, h ->
                                     if (w > 0 && h > 0) {
@@ -843,14 +882,11 @@ fun MoviLishPlayerView(
 
                             if (change.changedToUp()) {
                                 change.consume()
+                                isGestureDragging = false
                                 if (gestureCommitted) {
                                     if (activeGesture == GestureType.SEEK) {
                                         mediaPlayer?.seekTo(gestureHudState.seekTargetMs.toInt())
                                         currentPositionMs = gestureHudState.seekTargetMs
-                                    }
-                                    coroutineScope.launch {
-                                        delay(800)
-                                        gestureHudState = gestureHudState.copy(isVisible = false)
                                     }
                                 } else {
                                     // Touch released before dragging -> Tap Detection
@@ -897,6 +933,7 @@ fun MoviLishPlayerView(
                                 if (distSq > 400f) { // 20px threshold
                                     singleTapJob?.cancel()
                                     gestureCommitted = true
+                                    isGestureDragging = true
                                     activeGesture = if (abs(dragX) > abs(dragY) * 1.15f) {
                                         GestureType.SEEK
                                     } else if (startX < size.width / 2) {
@@ -962,8 +999,63 @@ fun MoviLishPlayerView(
             )
         }
 
-        // Buffering Indicator
-        if (isBuffering && !isPrepared) {
+        // Playback Error Overlay (e.g. Unsupported format or inaccessible URI)
+        if (playbackErrorMessage != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xD9090B10))
+                    .padding(24.dp)
+                    .testTag("player_error_overlay"),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(DarkSurface)
+                        .border(1.dp, CinemaDanger.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 24.dp, vertical = 22.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = null,
+                        tint = CinemaDanger,
+                        modifier = Modifier.size(36.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Tidak Dapat Memutar Video",
+                        color = DarkOnSurface,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = playbackErrorMessage!!,
+                        color = DarkOnSurfaceVariant,
+                        fontSize = 13.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    androidx.compose.material3.Button(
+                        onClick = onBack,
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = CobaltBrand),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("btn_error_close_player")
+                    ) {
+                        Text(
+                            text = "Tutup Pemutar",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        } else if (isBuffering && !isPrepared) {
+            // Buffering Indicator
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center

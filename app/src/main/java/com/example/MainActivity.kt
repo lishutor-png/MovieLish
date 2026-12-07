@@ -2,6 +2,7 @@ package com.example
 
 import android.Manifest
 import android.app.PictureInPictureParams
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -72,9 +73,13 @@ class MainActivity : FragmentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
+    private var launchedWithExternalIntent by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        launchedWithExternalIntent = viewModel.openExternalVideoIntent(intent)
 
         setContent {
             val nightMode by viewModel.nightMode.collectAsStateWithLifecycle()
@@ -82,9 +87,18 @@ class MainActivity : FragmentActivity() {
             MoviLishTheme(nightMode = nightMode) {
                 MoviLishApp(
                     viewModel = viewModel,
+                    launchedWithExternalIntent = launchedWithExternalIntent,
                     onRequestPip = { enterPipMode() }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (viewModel.openExternalVideoIntent(intent)) {
+            launchedWithExternalIntent = true
         }
     }
 
@@ -126,6 +140,7 @@ class MainActivity : FragmentActivity() {
 @Composable
 fun MoviLishApp(
     viewModel: MainViewModel,
+    launchedWithExternalIntent: Boolean = false,
     onRequestPip: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -153,6 +168,7 @@ fun MoviLishApp(
     val selectedSeriesName by viewModel.selectedSeriesName.collectAsStateWithLifecycle()
 
     val isPrivateSession by viewModel.isPrivateSession.collectAsStateWithLifecycle()
+    val isExternalSession by viewModel.isExternalSession.collectAsStateWithLifecycle()
     val isInPipMode by viewModel.isInPipMode.collectAsStateWithLifecycle()
     val isBackgroundPlayEnabled by viewModel.isBackgroundPlayEnabled.collectAsStateWithLifecycle()
 
@@ -224,10 +240,12 @@ fun MoviLishApp(
         }
     }
 
-    // Auto-prompt permission or auto-scan on initial launch
+    // Auto-prompt permission or auto-scan on initial launch (skip blocking prompt if launched directly to play an external File Manager video)
     LaunchedEffect(Unit) {
         if (!hasStoragePermission) {
-            permissionLauncher.launch(permissionToRequest)
+            if (!launchedWithExternalIntent && !isExternalSession && activePlayingMedia == null) {
+                permissionLauncher.launch(permissionToRequest)
+            }
         } else {
             viewModel.scanDeviceLibrary()
         }
@@ -301,23 +319,27 @@ fun MoviLishApp(
     // 1. If a video is playing, show the fullscreen cinema player (takes highest priority)
     if (activePlayingMedia != null) {
         val currentPlaying = activePlayingMedia!!
-        val currentFolderVideos = remember(allMedia, vaultVideos, currentPlaying.id, isPrivateSession) {
-            val rawList = if (isPrivateSession) {
-                vaultVideos
+        val currentFolderVideos = remember(allMedia, vaultVideos, currentPlaying.id, isPrivateSession, isExternalSession) {
+            if (isExternalSession) {
+                listOf(currentPlaying)
             } else {
-                val targetPath = currentPlaying.folderPath
-                val targetName = currentPlaying.folderName
-                val filtered = if (!targetPath.isNullOrBlank()) {
-                    allMedia.filter { it.folderPath == targetPath }
+                val rawList = if (isPrivateSession) {
+                    vaultVideos
                 } else {
-                    allMedia.filter { it.folderName == targetName }
+                    val targetPath = currentPlaying.folderPath
+                    val targetName = currentPlaying.folderName
+                    val filtered = if (!targetPath.isNullOrBlank()) {
+                        allMedia.filter { it.folderPath == targetPath }
+                    } else {
+                        allMedia.filter { it.folderName == targetName }
+                    }
+                    if (filtered.isNotEmpty()) filtered else listOf(currentPlaying)
                 }
-                if (filtered.isNotEmpty()) filtered else listOf(currentPlaying)
+                rawList.sortedWith(NaturalOrderComparator::compareMedia)
             }
-            rawList.sortedWith(NaturalOrderComparator::compareMedia)
         }
 
-        key(currentPlaying.id) {
+        key(currentPlaying.id, currentPlaying.fileUri) {
             MoviLishPlayerView(
                 media = currentPlaying,
                 initialPositionMs = initialResumePositionMs,
