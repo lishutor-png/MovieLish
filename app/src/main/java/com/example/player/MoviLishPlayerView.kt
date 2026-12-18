@@ -4,26 +4,24 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
-import android.graphics.SurfaceTexture
+import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
-import android.media.MediaPlayer
-import android.media.PlaybackParams
 import android.net.Uri
-import android.view.Surface
 import android.view.TextureView
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +29,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,18 +37,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
@@ -68,6 +65,8 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -78,16 +77,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import com.example.ui.theme.CinemaAmber
-import com.example.ui.theme.CinemaDanger
-import com.example.ui.theme.CobaltBrand
-import com.example.ui.theme.CobaltBright
-import com.example.ui.theme.CobaltSoft
-import com.example.ui.theme.DarkBackground
-import com.example.ui.theme.DarkOnSurface
-import com.example.ui.theme.DarkOnSurfaceVariant
-import com.example.ui.theme.DarkOutline
-import com.example.ui.theme.DarkSurface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -97,6 +86,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,12 +98,23 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import com.example.data.local.entity.MediaItemEntity
 import com.example.data.model.AudioSettingsState
 import com.example.data.model.AudioTrackItem
@@ -128,7 +129,16 @@ import com.example.ui.components.SleepTimerSheet
 import com.example.ui.components.SubtitleOverlay
 import com.example.ui.components.SubtitleSettingsSheet
 import com.example.ui.components.formatTime
-import com.example.player.PlayerAudioEffects
+import com.example.ui.theme.CinemaDanger
+import com.example.ui.theme.CobaltBrand
+import com.example.ui.theme.CobaltBright
+import com.example.ui.theme.CobaltSoft
+import com.example.ui.theme.DarkBackground
+import com.example.ui.theme.DarkOnSurface
+import com.example.ui.theme.DarkOnSurfaceVariant
+import com.example.ui.theme.DarkOutline
+import com.example.ui.theme.DarkSurface
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -136,7 +146,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MoviLishPlayerView(
     media: MediaItemEntity,
@@ -154,13 +165,15 @@ fun MoviLishPlayerView(
     folderPlaylist: List<MediaItemEntity> = emptyList(),
     onPlayMedia: ((MediaItemEntity) -> Unit)? = null,
     initialRepeatMode: PlayerRepeatMode = PlayerRepeatMode.OFF,
+    showExternalFolderAccessAction: Boolean = false,
+    onRequestExternalFolderAccess: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
 
-    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var exoPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
     var isPrepared by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
@@ -176,10 +189,11 @@ fun MoviLishPlayerView(
     // Repeat Mode State
     var repeatMode by remember { mutableStateOf(initialRepeatMode) }
 
-    // Folder playlist position tracking
-    val currentIndex = remember(folderPlaylist, media.id) {
-        val idx = folderPlaylist.indexOfFirst { it.id == media.id }
-        if (idx >= 0) idx else 0
+    // Folder playlist position tracking (match by id or fileUri for active File Manager video)
+    val currentIndex = remember(folderPlaylist, media.id, media.fileUri) {
+        val idxById = folderPlaylist.indexOfFirst { it.id == media.id }
+        if (idxById >= 0) idxById
+        else folderPlaylist.indexOfFirst { it.fileUri == media.fileUri }.coerceAtLeast(0)
     }
     val totalInFolder = folderPlaylist.size
 
@@ -224,12 +238,31 @@ fun MoviLishPlayerView(
     var sleepTimerState by remember { mutableStateOf(SleepTimerState()) }
     var sleepTimerRemainingSeconds by remember { mutableLongStateOf(0L) }
 
-    // Active Subtitle
+    // Embedded MKV + External Subtitles
+    var embeddedSubtitleTracks by remember { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
+    val allSubtitleTracks = remember(embeddedSubtitleTracks, subtitleTracks) {
+        embeddedSubtitleTracks + subtitleTracks
+    }
+    var hasUserChangedSubtitle by remember { mutableStateOf(false) }
     var selectedSubtitleTrackId by remember {
         mutableStateOf<String?>(subtitleTracks.firstOrNull()?.id)
     }
     var activeCues by remember { mutableStateOf<List<SubtitleCue>>(emptyList()) }
-    var currentSubtitleText by remember { mutableStateOf<String?>(null) }
+    var currentExternalSubtitleText by remember { mutableStateOf<String?>(null) }
+    var currentEmbeddedSubtitleText by remember { mutableStateOf<String?>(null) }
+    var currentEmbeddedBitmaps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
+
+    // Auto-select newly added external track when user picks one manually
+    LaunchedEffect(subtitleTracks) {
+        if (subtitleTracks.isNotEmpty() && selectedSubtitleTrackId == null && !hasUserChangedSubtitle) {
+            selectedSubtitleTrackId = subtitleTracks.first().id
+        } else if (subtitleTracks.any { it.isExternal && it.id.startsWith("ext_") }) {
+            val latestCustom = subtitleTracks.lastOrNull { it.id.startsWith("ext_") }
+            if (latestCustom != null) {
+                selectedSubtitleTrackId = latestCustom.id
+            }
+        }
+    }
 
     // Gesture State
     var gestureHudState by remember { mutableStateOf(PlayerGestureHudState()) }
@@ -241,15 +274,21 @@ fun MoviLishPlayerView(
     var lastTapTimestamp by remember { mutableLongStateOf(0L) }
     var lastTapPositionX by remember { mutableFloatStateOf(0f) }
 
-    // Screen Orientation Management (Auto-detects video orientation, can be overridden manually)
+    // Latest callbacks for ExoPlayer Listener across state changes
+    val latestFolderPlaylist by rememberUpdatedState(folderPlaylist)
+    val latestRepeatMode by rememberUpdatedState(repeatMode)
+    val latestSleepTimer by rememberUpdatedState(sleepTimerState)
+    val latestOnPlayMedia by rememberUpdatedState(onPlayMedia)
+    val latestOnSavePosition by rememberUpdatedState(onSavePosition)
+    val latestAudioState by rememberUpdatedState(audioState)
+    val latestExternalSubtitles by rememberUpdatedState(subtitleTracks)
+
+    // Screen Orientation Management
     val activity = remember(context) { context.findActivity() }
     var orientationMode by remember { mutableStateOf(ScreenOrientationMode.LANDSCAPE) }
     var hasManuallyChangedOrientation by remember { mutableStateOf(false) }
-
-    // Status Bar visibility management (user-selectable option)
     var showStatusBar by remember { mutableStateOf(false) }
 
-    // Apply status bar show/hide
     LaunchedEffect(showStatusBar, activity) {
         activity?.window?.let { window ->
             val insetsController = WindowCompat.getInsetsController(window, window.decorView)
@@ -266,7 +305,6 @@ fun MoviLishPlayerView(
     DisposableEffect(activity) {
         val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         onDispose {
-            // Restore original orientation and status bar when player exits
             activity?.requestedOrientation = originalOrientation
             activity?.window?.let { window ->
                 val insetsController = WindowCompat.getInsetsController(window, window.decorView)
@@ -275,7 +313,7 @@ fun MoviLishPlayerView(
         }
     }
 
-    // Proactive Auto-detection of video aspect ratio/orientation from file metadata
+    // Proactive Auto-detection of video orientation from metadata
     LaunchedEffect(media.fileUri) {
         withContext(Dispatchers.IO) {
             try {
@@ -318,8 +356,8 @@ fun MoviLishPlayerView(
                         }
                     }
                 }
-            } catch (e: Exception) {
-                // Handled gracefully in onPrepared and onVideoSizeChanged
+            } catch (_: Exception) {
+                // Handled gracefully in onVideoSizeChanged
             }
         }
     }
@@ -360,11 +398,231 @@ fun MoviLishPlayerView(
         }
     }
 
+    // Initialize and manage Media3 ExoPlayer lifecycle
+    DisposableEffect(media.fileUri) {
+        val createdPlayer: ExoPlayer? = try {
+            ExoPlayer.Builder(context).build().apply {
+                addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        when (playbackState) {
+                            Player.STATE_BUFFERING -> {
+                                isBuffering = true
+                            }
+                            Player.STATE_READY -> {
+                                isPrepared = true
+                                isBuffering = false
+                                playbackErrorMessage = null
+                                val dur = duration
+                                if (dur != C.TIME_UNSET && dur > 0L) {
+                                    totalDurationMs = dur
+                                }
+                            }
+                            Player.STATE_ENDED -> {
+                                isPlaying = false
+                                val dur = duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: totalDurationMs
+                                latestOnSavePosition(dur, dur, true)
+
+                                val currentSleep = latestSleepTimer
+                                if (currentSleep.option == SleepTimerOption.END_OF_VIDEO) {
+                                    sleepTimerState = SleepTimerState()
+                                    gestureHudState = PlayerGestureHudState(
+                                        gestureType = GestureType.SLEEP_TIMER,
+                                        message = "🌙 Waktu Tidur • Selesai di Akhir Video",
+                                        isVisible = true
+                                    )
+                                    return
+                                }
+
+                                if (currentSleep.option != SleepTimerOption.OFF) {
+                                    val remaining = (currentSleep.targetTimestampMs - System.currentTimeMillis()) / 1000
+                                    if (remaining <= 0) {
+                                        sleepTimerState = SleepTimerState()
+                                        gestureHudState = PlayerGestureHudState(
+                                            gestureType = GestureType.SLEEP_TIMER,
+                                            message = "🌙 Waktu Tidur Tiba • Pemutaran Berakhir",
+                                            isVisible = true
+                                        )
+                                        return
+                                    }
+                                }
+
+                                val currentRepeat = latestRepeatMode
+                                if (currentRepeat == PlayerRepeatMode.REPEAT_ONE) {
+                                    seekTo(0L)
+                                    playWhenReady = true
+                                    play()
+                                    isPlaying = true
+                                    currentPositionMs = 0L
+                                    gestureHudState = PlayerGestureHudState(
+                                        gestureType = GestureType.REPEAT_MODE,
+                                        message = "🔂 Mengulang Video Ini",
+                                        isVisible = true
+                                    )
+                                    return
+                                }
+
+                                val playlist = latestFolderPlaylist
+                                val idx = playlist.indexOfFirst { it.id == media.id || it.fileUri == media.fileUri }
+                                val targetNext = if (playlist.isNotEmpty()) {
+                                    if (idx in 0 until playlist.size - 1) {
+                                        playlist[idx + 1]
+                                    } else if (currentRepeat == PlayerRepeatMode.REPEAT_ALL) {
+                                        playlist.first()
+                                    } else null
+                                } else null
+
+                                val playCallback = latestOnPlayMedia
+                                if (targetNext != null && playCallback != null) {
+                                    gestureHudState = PlayerGestureHudState(
+                                        gestureType = GestureType.REPEAT_MODE,
+                                        message = "▶ Memutar: ${targetNext.title}",
+                                        isVisible = true
+                                    )
+                                    playCallback(targetNext)
+                                } else {
+                                    gestureHudState = PlayerGestureHudState(
+                                        gestureType = GestureType.REPEAT_MODE,
+                                        message = "Semua video dalam folder selesai",
+                                        isVisible = true
+                                    )
+                                }
+                            }
+                            Player.STATE_IDLE -> Unit
+                        }
+                    }
+
+                    override fun onIsPlayingChanged(playing: Boolean) {
+                        isPlaying = playing
+                    }
+
+                    override fun onVideoSizeChanged(videoSize: VideoSize) {
+                        if (videoSize.width > 0 && videoSize.height > 0) {
+                            val effectiveW = (videoSize.width * videoSize.pixelWidthHeightRatio)
+                                .toInt()
+                                .coerceAtLeast(1)
+                            val effectiveH = videoSize.height
+                            videoWidth = effectiveW
+                            videoHeight = effectiveH
+                            if (!hasManuallyChangedOrientation) {
+                                if (effectiveH > effectiveW) {
+                                    orientationMode = ScreenOrientationMode.PORTRAIT
+                                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                } else {
+                                    orientationMode = ScreenOrientationMode.LANDSCAPE
+                                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                }
+                            }
+                            textureViewRef?.let { tv ->
+                                tv.post {
+                                    applyVideoTransform(tv, effectiveW, effectiveH, aspectRatioMode)
+                                }
+                            }
+                        }
+                    }
+
+                    override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                        if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId > 0) {
+                            try {
+                                val st = latestAudioState
+                                audioEffects.attachToSession(audioSessionId)
+                                audioEffects.setVolumeBoost(st.volumeBoostPercent)
+                                audioEffects.setBassBoost(st.bassBoostPercent)
+                                audioEffects.setPreset(st.equalizerPreset)
+                            } catch (e: Exception) {
+                                e.printStackTrace()
+                            }
+                        }
+                    }
+
+                    override fun onTracksChanged(tracks: Tracks) {
+                        val extracted = Media3TrackHelper.extractTracks(tracks)
+                        embeddedSubtitleTracks = extracted.embeddedSubtitles
+                        availableAudioTracks = extracted.audioTracks
+                        selectedAudioTrackIndex = extracted.selectedAudioTrackIndex
+
+                        // Auto-enable first embedded MKV subtitle when no external subtitle is overriding it
+                        if (!hasUserChangedSubtitle && selectedSubtitleTrackId == null) {
+                            val extFirst = latestExternalSubtitles.firstOrNull()?.id
+                            val autoId = extFirst
+                                ?: extracted.selectedEmbeddedSubtitleId
+                                ?: extracted.embeddedSubtitles.firstOrNull()?.id
+                            if (autoId != null) {
+                                selectedSubtitleTrackId = autoId
+                            }
+                        }
+                    }
+
+                    override fun onCues(cueGroup: CueGroup) {
+                        currentEmbeddedSubtitleText = Media3TrackHelper.extractCueText(cueGroup.cues)
+                        currentEmbeddedBitmaps = Media3TrackHelper.extractCueBitmaps(cueGroup.cues)
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        isBuffering = false
+                        isPlaying = false
+                        isPrepared = false
+                        playbackErrorMessage = Media3TrackHelper.mapPlaybackError(error)
+                    }
+                })
+
+                val uri = if (media.fileUri.startsWith("/")) {
+                    Uri.fromFile(File(media.fileUri))
+                } else {
+                    Uri.parse(media.fileUri)
+                }
+                setMediaItem(MediaItem.fromUri(uri))
+                if (initialPositionMs > 1000L && (media.durationMs <= 0L || initialPositionMs < media.durationMs - 5000L)) {
+                    seekTo(initialPositionMs)
+                }
+                playWhenReady = true
+                prepare()
+            }
+        } catch (se: SecurityException) {
+            se.printStackTrace()
+            isBuffering = false
+            isPlaying = false
+            playbackErrorMessage = "Izin membaca berkas video ditolak atau kedaluwarsa."
+            null
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            isBuffering = false
+            isPlaying = false
+            playbackErrorMessage = "Format video tidak didukung atau berkas tidak dapat diputar."
+            null
+        }
+
+        exoPlayer = createdPlayer
+
+        onDispose {
+            createdPlayer?.let { player ->
+                val pos = player.currentPosition.coerceAtLeast(0L)
+                val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: totalDurationMs.coerceAtLeast(1L)
+                latestOnSavePosition(pos, dur, pos >= dur - 5000L)
+                player.clearVideoTextureView(textureViewRef)
+                player.release()
+            }
+            audioEffects.release()
+            exoPlayer = null
+        }
+    }
+
+    // Bind TextureView to ExoPlayer whenever either becomes available
+    LaunchedEffect(exoPlayer, textureViewRef) {
+        val player = exoPlayer
+        val tv = textureViewRef
+        if (player != null && tv != null) {
+            player.setVideoTextureView(tv)
+            tv.post {
+                applyVideoTransform(tv, videoWidth, videoHeight, aspectRatioMode)
+            }
+        }
+    }
+
     // Handle Back Press
     BackHandler {
-        mediaPlayer?.let { player ->
-            val pos = player.currentPosition.toLong()
-            val dur = player.duration.toLong().coerceAtLeast(1L)
+        exoPlayer?.let { player ->
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: totalDurationMs.coerceAtLeast(1L)
             onSavePosition(pos, dur, pos >= dur - 5000L)
         }
         onBack()
@@ -376,7 +634,6 @@ fun MoviLishPlayerView(
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            audioEffects.release()
         }
     }
 
@@ -406,8 +663,8 @@ fun MoviLishPlayerView(
         }
         if (newState.audioDelayMs != audioState.audioDelayMs) {
             val delta = newState.audioDelayMs - audioState.audioDelayMs
-            mediaPlayer?.let { player ->
-                val target = (player.currentPosition - delta).toInt().coerceAtLeast(0)
+            exoPlayer?.let { player ->
+                val target = (player.currentPosition - delta).coerceAtLeast(0L)
                 player.seekTo(target)
             }
         }
@@ -416,12 +673,15 @@ fun MoviLishPlayerView(
 
     fun selectAudioTrack(trackIndex: Int) {
         try {
-            mediaPlayer?.selectTrack(trackIndex)
+            val targetItem = availableAudioTracks.find { it.index == trackIndex } ?: return
+            exoPlayer?.let { player ->
+                Media3TrackHelper.applyAudioTrackSelection(player, targetItem)
+            }
             selectedAudioTrackIndex = trackIndex
             availableAudioTracks = availableAudioTracks.map { it.copy(isSelected = it.index == trackIndex) }
             gestureHudState = PlayerGestureHudState(
                 gestureType = GestureType.AUDIO_TRACK,
-                message = "Trek Audio Diubah",
+                message = "Trek Audio: ${targetItem.language}",
                 isVisible = true
             )
         } catch (e: Exception) {
@@ -429,40 +689,63 @@ fun MoviLishPlayerView(
         }
     }
 
-    // Load active subtitle cues (AI subtitles removed, only real parsed subtitles)
-    LaunchedEffect(selectedSubtitleTrackId, subtitleTracks, totalDurationMs) {
-        val track = subtitleTracks.find { it.id == selectedSubtitleTrackId }
-        activeCues = if (track != null) {
-            SubtitleParser.parse(track.uriOrContent, track.format)
+    // Apply selected subtitle track (either Embedded MKV via Media3 TrackSelectionOverride or External via SubtitleParser)
+    LaunchedEffect(selectedSubtitleTrackId, allSubtitleTracks, exoPlayer) {
+        val track = allSubtitleTracks.find { it.id == selectedSubtitleTrackId }
+        exoPlayer?.let { player ->
+            Media3TrackHelper.applyTextTrackSelection(player, track)
+        }
+        if (track == null || track.isEmbedded) {
+            activeCues = emptyList()
+            currentExternalSubtitleText = null
+            if (track == null) {
+                currentEmbeddedSubtitleText = null
+                currentEmbeddedBitmaps = emptyList()
+            }
         } else {
-            emptyList()
+            currentEmbeddedSubtitleText = null
+            currentEmbeddedBitmaps = emptyList()
+            activeCues = withContext(Dispatchers.Default) {
+                SubtitleParser.parse(track.uriOrContent, track.format)
+            }
         }
     }
 
-    // Playback ticker: updates position, saves progress, and syncs subtitles
-    LaunchedEffect(isPlaying, isPrepared) {
+    // Playback ticker: updates timeline position, saves progress, and updates external cues
+    LaunchedEffect(isPlaying, isPrepared, exoPlayer, activeCues, subtitleStyleConfig.timingOffsetMs) {
         while (isPlaying && isPrepared) {
-            mediaPlayer?.let { player ->
-                if (player.isPlaying) {
-                    val pos = player.currentPosition.toLong()
-                    val dur = player.duration.toLong().coerceAtLeast(1L)
-                    currentPositionMs = pos
-                    totalDurationMs = dur
+            exoPlayer?.let { player ->
+                val pos = player.currentPosition.coerceAtLeast(0L)
+                val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: totalDurationMs.coerceAtLeast(1L)
+                currentPositionMs = pos
+                totalDurationMs = dur
 
-                    // Update Subtitle
-                    currentSubtitleText = SubtitleParser.findCueAt(
+                if (activeCues.isNotEmpty()) {
+                    currentExternalSubtitleText = SubtitleParser.findCueAt(
                         activeCues,
                         pos,
                         subtitleStyleConfig.timingOffsetMs
                     )?.text
+                } else {
+                    currentExternalSubtitleText = null
+                }
 
-                    // Periodic save (every 4 seconds)
-                    if (pos % 4000L < 300L) {
-                        onSavePosition(pos, dur, pos >= dur - 5000L)
-                    }
+                if (pos % 4000L < 300L) {
+                    onSavePosition(pos, dur, pos >= dur - 5000L)
                 }
             }
-            delay(250)
+            delay(200)
+        }
+    }
+
+    // Also update external cue right after seeking while paused
+    LaunchedEffect(currentPositionMs, activeCues, subtitleStyleConfig.timingOffsetMs) {
+        if (!isPlaying && activeCues.isNotEmpty()) {
+            currentExternalSubtitleText = SubtitleParser.findCueAt(
+                activeCues,
+                currentPositionMs,
+                subtitleStyleConfig.timingOffsetMs
+            )?.text
         }
     }
 
@@ -502,7 +785,7 @@ fun MoviLishPlayerView(
         while (sleepTimerState.option != SleepTimerOption.OFF && isPlaying) {
             if (sleepTimerState.option == SleepTimerOption.END_OF_VIDEO) {
                 if (currentPositionMs >= totalDurationMs - 1500L && totalDurationMs > 0) {
-                    mediaPlayer?.pause()
+                    exoPlayer?.pause()
                     isPlaying = false
                     sleepTimerState = SleepTimerState()
                     gestureHudState = PlayerGestureHudState(
@@ -516,7 +799,7 @@ fun MoviLishPlayerView(
                 val remaining = (sleepTimerState.targetTimestampMs - System.currentTimeMillis()) / 1000
                 sleepTimerRemainingSeconds = remaining.coerceAtLeast(0)
                 if (remaining <= 0) {
-                    mediaPlayer?.pause()
+                    exoPlayer?.pause()
                     isPlaying = false
                     val wasFaded = sleepTimerState.fadeOutAudio
                     sleepTimerState = SleepTimerState()
@@ -539,264 +822,62 @@ fun MoviLishPlayerView(
         }
     }
 
+    val selectedTrackObj = remember(selectedSubtitleTrackId, allSubtitleTracks) {
+        allSubtitleTracks.find { it.id == selectedSubtitleTrackId }
+    }
+    val displayedSubtitleText = if (selectedTrackObj == null) {
+        null
+    } else if (selectedTrackObj.isEmbedded) {
+        currentEmbeddedSubtitleText
+    } else {
+        currentExternalSubtitleText
+    }
+    val displayedSubtitleBitmaps = if (selectedTrackObj?.isEmbedded == true) {
+        currentEmbeddedBitmaps
+    } else {
+        emptyList()
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
             .testTag("player_screen_root")
     ) {
-        // Surface / TextureView for Video with Aspect Ratio Mode
+        // Video Rendering Surface (TextureView driven by Media3 ExoPlayer)
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
             AndroidView(
                 factory = { ctx ->
-                    val textureView = TextureView(ctx)
-                    textureViewRef = textureView
-                    textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
-                            val surface = Surface(surfaceTexture)
-                            val player = MediaPlayer().apply {
-                                setSurface(surface)
-                                try {
-                                    playbackErrorMessage = null
-                                    val uri = Uri.parse(media.fileUri)
-                                    if (media.fileUri.startsWith("content://")) {
-                                        var setSuccess = false
-                                        try {
-                                            ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
-                                                if (afd.length >= 0L) {
-                                                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                                                } else {
-                                                    setDataSource(afd.fileDescriptor)
-                                                }
-                                                setSuccess = true
-                                            }
-                                        } catch (_: Exception) {}
-                                        if (!setSuccess) {
-                                            setDataSource(ctx, uri)
-                                        }
-                                    } else if (media.fileUri.startsWith("file://") && uri.path != null) {
-                                        setDataSource(uri.path!!)
-                                    } else {
-                                        setDataSource(ctx, uri)
-                                    }
-                                    prepareAsync()
-                                } catch (e: SecurityException) {
-                                    e.printStackTrace()
-                                    isBuffering = false
-                                    isPlaying = false
-                                    playbackErrorMessage = "Izin membaca berkas video ditolak atau kedaluwarsa."
-                                } catch (e: Exception) {
-                                    e.printStackTrace()
-                                    isBuffering = false
-                                    isPlaying = false
-                                    playbackErrorMessage = "Format video tidak didukung atau berkas tidak dapat diputar."
+                    TextureView(ctx).apply {
+                        addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                            if (view is TextureView) {
+                                view.post {
+                                    applyVideoTransform(view, videoWidth, videoHeight, aspectRatioMode)
                                 }
-                                setOnErrorListener { _, what, extra ->
-                                    isBuffering = false
-                                    isPlaying = false
-                                    isPrepared = false
-                                    playbackErrorMessage = when {
-                                        extra == MediaPlayer.MEDIA_ERROR_UNSUPPORTED ||
-                                            extra == MediaPlayer.MEDIA_ERROR_MALFORMED ->
-                                            "Format atau codec video tidak didukung oleh perangkat ini."
-                                        extra == MediaPlayer.MEDIA_ERROR_IO ->
-                                            "Berkas video tidak dapat dibaca dari penyimpanan."
-                                        what == MediaPlayer.MEDIA_ERROR_SERVER_DIED ->
-                                            "Layanan pemutar sistem terhenti. Silakan buka kembali video."
-                                        else ->
-                                            "Format video tidak didukung atau berkas rusak."
-                                    }
-                                    true
-                                }
-                                setOnVideoSizeChangedListener { _, w, h ->
-                                    if (w > 0 && h > 0) {
-                                        videoWidth = w
-                                        videoHeight = h
-                                        if (!hasManuallyChangedOrientation) {
-                                            if (h > w) {
-                                                orientationMode = ScreenOrientationMode.PORTRAIT
-                                                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                                            } else {
-                                                orientationMode = ScreenOrientationMode.LANDSCAPE
-                                                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                            }
-                                        }
-                                        textureView.post {
-                                            applyVideoTransform(textureView, w, h, aspectRatioMode)
-                                        }
-                                    }
-                                }
-                                setOnPreparedListener { mp ->
-                                    isPrepared = true
-                                    isBuffering = false
-                                    totalDurationMs = mp.duration.toLong()
-                                    val vw = mp.videoWidth
-                                    val vh = mp.videoHeight
-                                    if (vw > 0 && vh > 0) {
-                                        videoWidth = vw
-                                        videoHeight = vh
-                                        if (!hasManuallyChangedOrientation) {
-                                            if (vh > vw) {
-                                                orientationMode = ScreenOrientationMode.PORTRAIT
-                                                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                                            } else {
-                                                orientationMode = ScreenOrientationMode.LANDSCAPE
-                                                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                            }
-                                        }
-                                    }
-                                    textureView.post {
-                                        applyVideoTransform(textureView, videoWidth, videoHeight, aspectRatioMode)
-                                    }
-                                    if (initialPositionMs in 1000 until totalDurationMs - 5000L) {
-                                        mp.seekTo(initialPositionMs.toInt())
-                                    }
-
-                                    // Initialize Audio Processing (Volume Boost > 100%, EQ, Bass Boost)
-                                    try {
-                                        audioEffects.attachToSession(mp.audioSessionId)
-                                        audioEffects.setVolumeBoost(audioState.volumeBoostPercent)
-                                        audioEffects.setBassBoost(audioState.bassBoostPercent)
-                                        audioEffects.setPreset(audioState.equalizerPreset)
-                                    } catch (e: Exception) {
-                                        e.printStackTrace()
-                                    }
-
-                                    // Detect Available Audio Tracks
-                                    try {
-                                        val tracks = mutableListOf<AudioTrackItem>()
-                                        mp.trackInfo?.forEachIndexed { index, info ->
-                                            if (info.trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) {
-                                                val lang = if (!info.language.isNullOrBlank() && info.language != "und") info.language else "Audio #${tracks.size + 1}"
-                                                tracks.add(AudioTrackItem(index, "Track ${tracks.size + 1}", lang, isSelected = tracks.isEmpty()))
-                                            }
-                                        }
-                                        availableAudioTracks = tracks
-                                        selectedAudioTrackIndex = tracks.firstOrNull()?.index
-                                    } catch (e: Exception) {
-                                        e.printStackTrace()
-                                    }
-
-                                    mp.start()
-                                    isPlaying = true
-                                }
-                                setOnBufferingUpdateListener { _, _ -> }
-                                setOnInfoListener { _, what, _ ->
-                                    if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) {
-                                        isBuffering = true
-                                    } else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
-                                        isBuffering = false
-                                    }
-                                    true
-                                }
-                                setOnCompletionListener { completedMp ->
-                                    isPlaying = false
-                                    onSavePosition(totalDurationMs, totalDurationMs, true)
-
-                                    // Check Sleep Timer rules: "kecuali sudah di set di timer"
-                                    if (sleepTimerState.option == SleepTimerOption.END_OF_VIDEO) {
-                                        sleepTimerState = SleepTimerState()
-                                        gestureHudState = PlayerGestureHudState(
-                                            gestureType = GestureType.SLEEP_TIMER,
-                                            message = "🌙 Waktu Tidur • Selesai di Akhir Video",
-                                            isVisible = true
-                                        )
-                                        return@setOnCompletionListener
-                                    }
-
-                                    if (sleepTimerState.option != SleepTimerOption.OFF) {
-                                        val remaining = (sleepTimerState.targetTimestampMs - System.currentTimeMillis()) / 1000
-                                        if (remaining <= 0) {
-                                            sleepTimerState = SleepTimerState()
-                                            gestureHudState = PlayerGestureHudState(
-                                                gestureType = GestureType.SLEEP_TIMER,
-                                                message = "🌙 Waktu Tidur Tiba • Pemutaran Berakhir",
-                                                isVisible = true
-                                            )
-                                            return@setOnCompletionListener
-                                        }
-                                    }
-
-                                    // Check Repeat One
-                                    if (repeatMode == PlayerRepeatMode.REPEAT_ONE) {
-                                        completedMp.seekTo(0)
-                                        completedMp.start()
-                                        isPlaying = true
-                                        currentPositionMs = 0L
-                                        gestureHudState = PlayerGestureHudState(
-                                            gestureType = GestureType.REPEAT_MODE,
-                                            message = "🔂 Mengulang Video Ini",
-                                            isVisible = true
-                                        )
-                                        return@setOnCompletionListener
-                                    }
-
-                                    // Next video in the same folder
-                                    val idx = folderPlaylist.indexOfFirst { it.id == media.id }
-                                    val targetNext = if (folderPlaylist.isNotEmpty()) {
-                                        if (idx in 0 until folderPlaylist.size - 1) {
-                                            folderPlaylist[idx + 1]
-                                        } else if (repeatMode == PlayerRepeatMode.REPEAT_ALL) {
-                                            folderPlaylist.first()
-                                        } else null
-                                    } else null
-
-                                    if (targetNext != null && onPlayMedia != null) {
-                                        gestureHudState = PlayerGestureHudState(
-                                            gestureType = GestureType.REPEAT_MODE,
-                                            message = "▶ Memutar: ${targetNext.title}",
-                                            isVisible = true
-                                        )
-                                        onPlayMedia(targetNext)
-                                    } else {
-                                        gestureHudState = PlayerGestureHudState(
-                                            gestureType = GestureType.REPEAT_MODE,
-                                            message = "Semua video dalam folder selesai",
-                                            isVisible = true
-                                        )
-                                    }
-                                }
-                            }
-                            mediaPlayer = player
-                            textureView.post {
-                                applyVideoTransform(textureView, videoWidth, videoHeight, aspectRatioMode)
                             }
                         }
-
-                        override fun onSurfaceTextureSizeChanged(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
-                            textureView.post {
-                                applyVideoTransform(textureView, videoWidth, videoHeight, aspectRatioMode)
-                            }
-                        }
-                        override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
-                            audioEffects.release()
-                            mediaPlayer?.let { player ->
-                                val pos = player.currentPosition.toLong()
-                                val dur = player.duration.toLong().coerceAtLeast(1L)
-                                onSavePosition(pos, dur, pos >= dur - 5000L)
-                                player.stop()
-                                player.release()
-                            }
-                            mediaPlayer = null
-                            textureViewRef = null
-                            return true
-                        }
-                        override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {}
+                        textureViewRef = this
                     }
-                    textureView
+                },
+                update = { tv ->
+                    textureViewRef = tv
+                    tv.post {
+                        applyVideoTransform(tv, videoWidth, videoHeight, aspectRatioMode)
+                    }
                 },
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        // Subtitle Overlay (renders on top of video, below HUD/controls)
+        // Subtitle Overlay (renders Unicode text cues and MKV PGS/VobSub bitmap cues)
         if (!audioState.isAudioOnlyMode) {
             SubtitleOverlay(
-                text = currentSubtitleText,
-                config = subtitleStyleConfig
+                text = displayedSubtitleText,
+                config = subtitleStyleConfig,
+                bitmapCues = displayedSubtitleBitmaps
             )
         }
 
@@ -808,21 +889,21 @@ fun MoviLishPlayerView(
                 currentTimeStr = formatTime(currentPositionMs),
                 totalDurationStr = formatTime(totalDurationMs),
                 onPlayPauseToggle = {
-                    mediaPlayer?.let { player ->
+                    exoPlayer?.let { player ->
                         if (player.isPlaying) {
                             player.pause()
                             isPlaying = false
                         } else {
-                            player.start()
+                            player.play()
                             isPlaying = true
                         }
                     }
                 },
                 onSeekDelta = { deltaMs ->
-                    mediaPlayer?.let { player ->
-                        val target = (player.currentPosition + deltaMs).coerceIn(0, totalDurationMs).toInt()
+                    exoPlayer?.let { player ->
+                        val target = (player.currentPosition + deltaMs).coerceIn(0L, totalDurationMs)
                         player.seekTo(target)
-                        currentPositionMs = target.toLong()
+                        currentPositionMs = target
                     }
                 },
                 onExitAudioOnlyMode = {
@@ -844,7 +925,6 @@ fun MoviLishPlayerView(
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (change.changedToUp()) {
                                     change.consume()
-                                    // Tapping when locked shows the lock hint
                                     gestureHudState = PlayerGestureHudState(
                                         gestureType = GestureType.LOCK_INFO,
                                         message = "Layar Terkunci • Ketuk buka kunci",
@@ -866,7 +946,7 @@ fun MoviLishPlayerView(
                         var totalDragY = 0f
                         var activeGesture = GestureType.NONE
                         var gestureCommitted = false
-                        val startPositionMs = mediaPlayer?.currentPosition?.toLong() ?: 0L
+                        val startPositionMs = exoPlayer?.currentPosition ?: currentPositionMs
 
                         val window = (context as? Activity)?.window
                         val curBright = window?.attributes?.screenBrightness ?: -1f
@@ -885,16 +965,14 @@ fun MoviLishPlayerView(
                                 isGestureDragging = false
                                 if (gestureCommitted) {
                                     if (activeGesture == GestureType.SEEK) {
-                                        mediaPlayer?.seekTo(gestureHudState.seekTargetMs.toInt())
+                                        exoPlayer?.seekTo(gestureHudState.seekTargetMs)
                                         currentPositionMs = gestureHudState.seekTargetMs
                                     }
                                 } else {
-                                    // Touch released before dragging -> Tap Detection
                                     val elapsed = change.uptimeMillis - startTime
                                     if (elapsed < 320L) {
                                         val now = System.currentTimeMillis()
                                         if (now - lastTapTimestamp < 350L && abs(startX - lastTapPositionX) < 140f) {
-                                            // DOUBLE TAP DETECTED
                                             singleTapJob?.cancel()
                                             singleTapJob = null
                                             lastTapTimestamp = 0L
@@ -903,13 +981,12 @@ fun MoviLishPlayerView(
                                             val delta = if (isRightSide) 10000L else -10000L
                                             doubleTapSeekDelta = delta
 
-                                            mediaPlayer?.let { player ->
+                                            exoPlayer?.let { player ->
                                                 val target = (player.currentPosition + delta).coerceIn(0L, totalDurationMs)
-                                                player.seekTo(target.toInt())
+                                                player.seekTo(target)
                                                 currentPositionMs = target
                                             }
                                         } else {
-                                            // FIRST TAP (wait briefly to distinguish single tap vs double tap)
                                             lastTapTimestamp = now
                                             lastTapPositionX = startX
                                             singleTapJob?.cancel()
@@ -930,7 +1007,7 @@ fun MoviLishPlayerView(
 
                             if (!gestureCommitted) {
                                 val distSq = dragX * dragX + dragY * dragY
-                                if (distSq > 400f) { // 20px threshold
+                                if (distSq > 400f) {
                                     singleTapJob?.cancel()
                                     gestureCommitted = true
                                     isGestureDragging = true
@@ -991,7 +1068,7 @@ fun MoviLishPlayerView(
                 }
         )
 
-        // Gesture HUD Overlay (Brightness / Volume / Seek / Double-Tap / Aspect Ratio / Lock Info)
+        // Gesture HUD Overlay
         if (!isInPipMode) {
             GestureHudOverlay(
                 hudState = gestureHudState,
@@ -999,7 +1076,7 @@ fun MoviLishPlayerView(
             )
         }
 
-        // Playback Error Overlay (e.g. Unsupported format or inaccessible URI)
+        // Playback Error Overlay
         if (playbackErrorMessage != null) {
             Box(
                 modifier = Modifier
@@ -1035,12 +1112,12 @@ fun MoviLishPlayerView(
                         text = playbackErrorMessage!!,
                         color = DarkOnSurfaceVariant,
                         fontSize = 13.sp,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    androidx.compose.material3.Button(
+                    Button(
                         onClick = onBack,
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = CobaltBrand),
+                        colors = ButtonDefaults.buttonColors(containerColor = CobaltBrand),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .height(48.dp)
@@ -1055,7 +1132,6 @@ fun MoviLishPlayerView(
                 }
             }
         } else if (isBuffering && !isPrepared) {
-            // Buffering Indicator
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
@@ -1084,7 +1160,7 @@ fun MoviLishPlayerView(
             }
         }
 
-        // Floating Lock Status / Unlock Button (Visible when locked)
+        // Floating Lock Status / Unlock Button
         AnimatedVisibility(
             visible = isLocked && !isInPipMode,
             enter = fadeIn(),
@@ -1127,7 +1203,7 @@ fun MoviLishPlayerView(
             }
         }
 
-        // Full Controls Overlay (Hidden when locked or in PiP)
+        // Full Controls Overlay
         AnimatedVisibility(
             visible = showControls && !isLocked && !isInPipMode,
             enter = fadeIn(),
@@ -1166,9 +1242,9 @@ fun MoviLishPlayerView(
                 ) {
                     IconButton(
                         onClick = {
-                            mediaPlayer?.let { player ->
-                                val pos = player.currentPosition.toLong()
-                                val dur = player.duration.toLong().coerceAtLeast(1L)
+                            exoPlayer?.let { player ->
+                                val pos = player.currentPosition.coerceAtLeast(0L)
+                                val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: totalDurationMs.coerceAtLeast(1L)
                                 onSavePosition(pos, dur, pos >= dur - 5000L)
                             }
                             onBack()
@@ -1196,7 +1272,7 @@ fun MoviLishPlayerView(
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis
                         )
                         val subInfo = buildString {
                             if (!media.seriesName.isNullOrBlank()) {
@@ -1219,7 +1295,7 @@ fun MoviLishPlayerView(
                             color = DarkOnSurfaceVariant,
                             fontSize = 11.sp,
                             maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -1232,7 +1308,6 @@ fun MoviLishPlayerView(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Mute / Unmute Quick Audio Button
                         IconButton(
                             onClick = {
                                 if (isMuted) {
@@ -1269,7 +1344,6 @@ fun MoviLishPlayerView(
                             )
                         }
 
-                        // Complete Audio Controls Button
                         val hasAudioFx = audioState.volumeBoostPercent > 0 || audioState.bassBoostPercent > 0 || audioState.isAudioOnlyMode
                         IconButton(
                             onClick = { showAudioSheet = true },
@@ -1287,7 +1361,6 @@ fun MoviLishPlayerView(
                             )
                         }
 
-                        // Screen Orientation Toggle Button
                         IconButton(
                             onClick = { toggleOrientation() },
                             modifier = Modifier
@@ -1299,7 +1372,7 @@ fun MoviLishPlayerView(
                             Icon(
                                 imageVector = when (orientationMode) {
                                     ScreenOrientationMode.PORTRAIT -> Icons.Default.StayCurrentPortrait
-                                    ScreenOrientationMode.LANDSCAPE -> Icons.Default.ScreenRotation
+                                    ScreenOrientationMode.LANDSCAPE,
                                     ScreenOrientationMode.SENSOR -> Icons.Default.ScreenRotation
                                 },
                                 contentDescription = "Ganti Orientasi Layar (${orientationMode.label})",
@@ -1308,7 +1381,6 @@ fun MoviLishPlayerView(
                             )
                         }
 
-                        // Picture-in-Picture Button
                         if (onRequestPip != null) {
                             IconButton(
                                 onClick = { onRequestPip() },
@@ -1327,7 +1399,6 @@ fun MoviLishPlayerView(
                             }
                         }
 
-                        // Aspect Ratio Button
                         IconButton(
                             onClick = {
                                 aspectRatioMode = when (aspectRatioMode) {
@@ -1361,7 +1432,6 @@ fun MoviLishPlayerView(
                             )
                         }
 
-                        // Status Bar Toggle Button
                         IconButton(
                             onClick = {
                                 showStatusBar = !showStatusBar
@@ -1385,7 +1455,6 @@ fun MoviLishPlayerView(
                             )
                         }
 
-                        // Lock Screen Button
                         IconButton(
                             onClick = {
                                 isLocked = true
@@ -1410,7 +1479,6 @@ fun MoviLishPlayerView(
                             )
                         }
 
-                        // Sleep Timer Button
                         IconButton(
                             onClick = { showSleepTimerSheet = true },
                             modifier = Modifier
@@ -1430,7 +1498,6 @@ fun MoviLishPlayerView(
                             )
                         }
 
-                        // Repeat Mode Button
                         IconButton(
                             onClick = {
                                 repeatMode = when (repeatMode) {
@@ -1461,7 +1528,7 @@ fun MoviLishPlayerView(
                             Icon(
                                 imageVector = when (repeatMode) {
                                     PlayerRepeatMode.REPEAT_ONE -> Icons.Default.RepeatOne
-                                    PlayerRepeatMode.REPEAT_ALL -> Icons.Default.Repeat
+                                    PlayerRepeatMode.REPEAT_ALL,
                                     PlayerRepeatMode.OFF -> Icons.Default.Repeat
                                 },
                                 contentDescription = "Mode Pengulangan (${repeatMode.label})",
@@ -1470,7 +1537,6 @@ fun MoviLishPlayerView(
                             )
                         }
 
-                        // Subtitle Button
                         IconButton(
                             onClick = { showSubtitleSheet = true },
                             modifier = Modifier
@@ -1490,7 +1556,6 @@ fun MoviLishPlayerView(
                             )
                         }
 
-                        // Playback Speed Button & Menu
                         Box {
                             IconButton(
                                 onClick = { showSpeedMenu = true },
@@ -1529,7 +1594,7 @@ fun MoviLishPlayerView(
                                             playbackSpeed = speed
                                             showSpeedMenu = false
                                             try {
-                                                mediaPlayer?.playbackParams = PlaybackParams().setSpeed(speed)
+                                                exoPlayer?.setPlaybackSpeed(speed)
                                             } catch (e: Exception) {
                                                 e.printStackTrace()
                                             }
@@ -1541,7 +1606,7 @@ fun MoviLishPlayerView(
                     }
                 }
 
-                // Middle Center Play/Pause & 10s Skips
+                // Middle Center Play/Pause & 10s Skips & Folder Next/Prev
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -1553,7 +1618,6 @@ fun MoviLishPlayerView(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Previous Video in Folder Button
                         IconButton(
                             onClick = {
                                 if (prevVideo != null && onPlayMedia != null) {
@@ -1576,13 +1640,12 @@ fun MoviLishPlayerView(
                             )
                         }
 
-                        // Rewind 10s Button
                         IconButton(
                             onClick = {
                                 doubleTapSeekDelta = -10000L
-                                mediaPlayer?.let { player ->
+                                exoPlayer?.let { player ->
                                     val target = (player.currentPosition - 10000L).coerceAtLeast(0L)
-                                    player.seekTo(target.toInt())
+                                    player.seekTo(target)
                                     currentPositionMs = target
                                 }
                             },
@@ -1601,22 +1664,23 @@ fun MoviLishPlayerView(
                             )
                         }
 
-                        // Play / Pause / Replay Button (Solid Electric Blue Rounded Rectangle)
                         val isVideoEnded = !isPlaying && currentPositionMs >= totalDurationMs - 1500L && totalDurationMs > 0
                         IconButton(
                             onClick = {
-                                mediaPlayer?.let { player ->
-                                    if (isVideoEnded) {
-                                        player.seekTo(0)
-                                        player.start()
+                                exoPlayer?.let { player ->
+                                    if (isVideoEnded || player.playbackState == Player.STATE_ENDED) {
+                                        player.seekTo(0L)
+                                        player.playWhenReady = true
+                                        player.play()
                                         isPlaying = true
                                         currentPositionMs = 0L
                                     } else if (player.isPlaying) {
                                         player.pause()
                                         isPlaying = false
-                                        onSavePosition(player.currentPosition.toLong(), totalDurationMs, false)
+                                        onSavePosition(player.currentPosition.coerceAtLeast(0L), totalDurationMs, false)
                                     } else {
-                                        player.start()
+                                        player.playWhenReady = true
+                                        player.play()
                                         isPlaying = true
                                     }
                                 }
@@ -1639,13 +1703,12 @@ fun MoviLishPlayerView(
                             )
                         }
 
-                        // Forward 10s Button
                         IconButton(
                             onClick = {
                                 doubleTapSeekDelta = 10000L
-                                mediaPlayer?.let { player ->
+                                exoPlayer?.let { player ->
                                     val target = (player.currentPosition + 10000L).coerceIn(0L, totalDurationMs)
-                                    player.seekTo(target.toInt())
+                                    player.seekTo(target)
                                     currentPositionMs = target
                                 }
                             },
@@ -1664,7 +1727,6 @@ fun MoviLishPlayerView(
                             )
                         }
 
-                        // Next Video in Folder Button
                         IconButton(
                             onClick = {
                                 if (nextVideo != null && onPlayMedia != null) {
@@ -1701,7 +1763,7 @@ fun MoviLishPlayerView(
                             currentPositionMs = newPos.toLong()
                         },
                         onValueChangeFinished = {
-                            mediaPlayer?.seekTo(currentPositionMs.toInt())
+                            exoPlayer?.seekTo(currentPositionMs)
                         },
                         valueRange = 0f..totalDurationMs.toFloat().coerceAtLeast(1f),
                         thumb = {
@@ -1731,7 +1793,6 @@ fun MoviLishPlayerView(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // Timestamps & Quick Status Chips
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1767,7 +1828,35 @@ fun MoviLishPlayerView(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Subtitle chip
+                            // External Folder Playlist SAF grant chip (non-blocking when File Manager only shares 1 URI)
+                            if (showExternalFolderAccessAction && onRequestExternalFolderAccess != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(CobaltBrand.copy(alpha = 0.90f))
+                                        .border(1.dp, CobaltBright, RoundedCornerShape(8.dp))
+                                        .clickable { onRequestExternalFolderAccess() }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .testTag("btn_grant_folder_playlist")
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Default.CreateNewFolder,
+                                            contentDescription = "Akses Folder Playlist",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "AKSES FOLDER",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
@@ -1778,6 +1867,7 @@ fun MoviLishPlayerView(
                                     .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(8.dp))
                                     .clickable { showSubtitleSheet = true }
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .testTag("pill_subtitle_toggle")
                             ) {
                                 Text(
                                     text = if (selectedSubtitleTrackId != null) "CC AKTIF" else "CC MATI",
@@ -1787,7 +1877,6 @@ fun MoviLishPlayerView(
                                 )
                             }
 
-                            // Speed chip
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
@@ -1807,7 +1896,6 @@ fun MoviLishPlayerView(
                                 )
                             }
 
-                            // Repeat Mode chip
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
@@ -1840,7 +1928,7 @@ fun MoviLishPlayerView(
                                     Icon(
                                         imageVector = when (repeatMode) {
                                             PlayerRepeatMode.REPEAT_ONE -> Icons.Default.RepeatOne
-                                            PlayerRepeatMode.REPEAT_ALL -> Icons.Default.Repeat
+                                            PlayerRepeatMode.REPEAT_ALL,
                                             PlayerRepeatMode.OFF -> Icons.Default.Repeat
                                         },
                                         contentDescription = null,
@@ -1861,7 +1949,6 @@ fun MoviLishPlayerView(
                                 }
                             }
 
-                            // Sleep Timer Active chip
                             if (sleepTimerState.option != SleepTimerOption.OFF) {
                                 Box(
                                     modifier = Modifier
@@ -1896,7 +1983,6 @@ fun MoviLishPlayerView(
                                 }
                             }
 
-                            // Audio Effect chip
                             if (audioState.volumeBoostPercent > 0 || audioState.bassBoostPercent > 0 || audioState.equalizerPreset != SimpleEqualizerPreset.NORMAL || audioState.audioDelayMs != 0L) {
                                 Box(
                                     modifier = Modifier
@@ -1933,10 +2019,11 @@ fun MoviLishPlayerView(
         // Subtitle Settings Bottom Sheet
         if (showSubtitleSheet && !isInPipMode) {
             SubtitleSettingsSheet(
-                tracks = subtitleTracks,
+                tracks = allSubtitleTracks,
                 selectedTrackId = selectedSubtitleTrackId,
                 config = subtitleStyleConfig,
                 onSelectTrack = { trackId ->
+                    hasUserChangedSubtitle = true
                     selectedSubtitleTrackId = trackId
                 },
                 onUpdateConfig = onUpdateSubtitleConfig,
@@ -1951,7 +2038,7 @@ fun MoviLishPlayerView(
             )
         }
 
-        // Complete Audio Settings Bottom Sheet
+        // Audio Settings Bottom Sheet
         if (showAudioSheet && !isInPipMode) {
             AudioSettingsSheet(
                 audioState = audioState,
@@ -2037,20 +2124,15 @@ private fun applyVideoTransform(
 
     when (mode) {
         AspectRatioMode.FILL_CROP -> {
-            // Rasio ukuran asli video digunakan dan otomatis dibesarkan sampai penuh di layar
-            // tanpa distorsi (rasio tetap)
             if (videoAspect > viewAspect) {
-                // Video lebih lebar: perbesar dimensi X proporsional terhadap tinggi layar
                 scaleX = videoAspect / viewAspect
                 scaleY = 1.0f
             } else {
-                // Video lebih tinggi: perbesar dimensi Y proporsional terhadap lebar layar
                 scaleX = 1.0f
                 scaleY = viewAspect / videoAspect
             }
         }
         AspectRatioMode.FIT -> {
-            // Muat seluruh frame video di dalam layar dengan rasio asli utuh
             if (videoAspect > viewAspect) {
                 scaleX = 1.0f
                 scaleY = viewAspect / videoAspect
@@ -2086,4 +2168,3 @@ private fun applyVideoTransform(
     matrix.setScale(scaleX, scaleY, pivotX, pivotY)
     view.setTransform(matrix)
 }
-

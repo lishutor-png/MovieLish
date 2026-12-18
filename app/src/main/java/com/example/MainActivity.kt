@@ -55,10 +55,23 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import com.example.data.vault.HiddenVaultManager
 import com.example.player.MoviLishPlayerView
 import com.example.ui.MainViewModel
 import com.example.ui.NightModeOption
+import com.example.ui.components.MoviLishCinemaLogo
+import com.example.ui.theme.DeepBlack
+import com.example.ui.theme.PureWhite
+import com.example.ui.theme.SoftGray
+import kotlinx.coroutines.delay
 import com.example.ui.screens.CloudStorageScreen
 import com.example.ui.screens.HiddenVaultScreen
 import com.example.ui.screens.HomeScreen
@@ -169,8 +182,23 @@ fun MoviLishApp(
 
     val isPrivateSession by viewModel.isPrivateSession.collectAsStateWithLifecycle()
     val isExternalSession by viewModel.isExternalSession.collectAsStateWithLifecycle()
+    val externalFolderPlaylist by viewModel.externalFolderPlaylist.collectAsStateWithLifecycle()
+    val externalFolderAccessNeeded by viewModel.externalFolderAccessNeeded.collectAsStateWithLifecycle()
+    val externalFolderInitialUri by viewModel.externalFolderInitialUri.collectAsStateWithLifecycle()
     val isInPipMode by viewModel.isInPipMode.collectAsStateWithLifecycle()
     val isBackgroundPlayEnabled by viewModel.isBackgroundPlayEnabled.collectAsStateWithLifecycle()
+
+    var showBrandSplash by remember {
+        mutableStateOf(!launchedWithExternalIntent && !isExternalSession && activePlayingMedia == null)
+    }
+    LaunchedEffect(launchedWithExternalIntent, isExternalSession, activePlayingMedia) {
+        if (launchedWithExternalIntent || isExternalSession || activePlayingMedia != null) {
+            showBrandSplash = false
+        } else if (showBrandSplash) {
+            delay(650)
+            showBrandSplash = false
+        }
+    }
 
     val isVaultOpen by viewModel.isVaultOpen.collectAsStateWithLifecycle()
     val vaultFolderName by viewModel.vaultFolderName.collectAsStateWithLifecycle()
@@ -283,6 +311,15 @@ fun MoviLishApp(
         }
     }
 
+    // Directory Picker for External File Manager Folder Playlist Permission
+    val externalFolderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        uri?.let {
+            viewModel.grantExternalFolderAccess(it)
+        }
+    }
+
     // Biometric Trigger for Private Folder
     val fragmentActivity = context as? FragmentActivity
     val onTriggerVault: () -> Unit = {
@@ -319,9 +356,17 @@ fun MoviLishApp(
     // 1. If a video is playing, show the fullscreen cinema player (takes highest priority)
     if (activePlayingMedia != null) {
         val currentPlaying = activePlayingMedia!!
-        val currentFolderVideos = remember(allMedia, vaultVideos, currentPlaying.id, isPrivateSession, isExternalSession) {
+        val currentFolderVideos = remember(
+            allMedia,
+            vaultVideos,
+            externalFolderPlaylist,
+            currentPlaying.id,
+            currentPlaying.fileUri,
+            isPrivateSession,
+            isExternalSession
+        ) {
             if (isExternalSession) {
-                listOf(currentPlaying)
+                externalFolderPlaylist.ifEmpty { listOf(currentPlaying) }
             } else {
                 val rawList = if (isPrivateSession) {
                     vaultVideos
@@ -365,7 +410,11 @@ fun MoviLishApp(
                 onRequestPip = onRequestPip,
                 folderPlaylist = currentFolderVideos,
                 onPlayMedia = { nextMedia ->
-                    viewModel.playMedia(nextMedia, isPrivate = isPrivateSession)
+                    viewModel.playFromPlaylist(nextMedia)
+                },
+                showExternalFolderAccessAction = isExternalSession && externalFolderAccessNeeded,
+                onRequestExternalFolderAccess = {
+                    externalFolderPickerLauncher.launch(externalFolderInitialUri)
                 }
             )
         }
@@ -613,6 +662,40 @@ fun MoviLishApp(
                     onSelectNightMode = { viewModel.setNightMode(it) },
                     isBackgroundPlayEnabled = isBackgroundPlayEnabled,
                     onToggleBackgroundPlay = { viewModel.toggleBackgroundPlay() }
+                )
+            }
+        }
+    }
+
+    AnimatedVisibility(
+        visible = showBrandSplash,
+        enter = fadeIn(),
+        exit = fadeOut()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(DeepBlack)
+                .testTag("movilish_splash_overlay"),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                MoviLishCinemaLogo(size = 96.dp, showFrame = false)
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Movie Lish",
+                    color = PureWhite,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Cinematic Video Player",
+                    color = SoftGray,
+                    fontSize = 12.sp
                 )
             }
         }

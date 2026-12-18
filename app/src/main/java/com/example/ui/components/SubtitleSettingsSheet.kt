@@ -262,6 +262,24 @@ fun SubtitleSettingsSheet(
                 }
             }
 
+            if (tracks.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(DarkSurface)
+                        .padding(12.dp)
+                        .testTag("subtitle_empty_tracks")
+                ) {
+                    Text(
+                        text = "Tidak ada trek subtitle internal terdeteksi di video ini. Anda tetap dapat memuat file eksternal (.SRT / .VTT / .ASS).",
+                        color = DarkOnSurfaceVariant,
+                        fontSize = 12.sp
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+
             // Available Tracks
             tracks.forEach { track ->
                 val isSelected = selectedTrackId == track.id
@@ -281,14 +299,37 @@ fun SubtitleSettingsSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = track.label,
+                                    color = if (isSelected) CobaltSoft else DarkOnSurface,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(
+                                            if (track.isEmbedded) CobaltBrand.copy(alpha = 0.24f)
+                                            else DarkSurfaceVariant
+                                        )
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = if (track.isEmbedded) "MKV Internal" else "Eksternal",
+                                        color = if (track.isEmbedded) CobaltSoft else DarkOnSurfaceVariant,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                            val langText = if (track.language == "und") "UMUM" else track.language.uppercase()
                             Text(
-                                text = track.label,
-                                color = if (isSelected) CobaltSoft else DarkOnSurface,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                fontSize = 14.sp
-                            )
-                            Text(
-                                text = "${track.language.uppercase()} • Format ${track.format}",
+                                text = "$langText • Format ${track.format}",
                                 color = DarkOnSurfaceVariant,
                                 fontSize = 12.sp
                             )
@@ -302,7 +343,7 @@ fun SubtitleSettingsSheet(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Button to load external SRT/VTT file
+            // Button to load external SRT/VTT/ASS file
             OutlinedButton(
                 onClick = onPickExternalFile,
                 modifier = Modifier
@@ -315,7 +356,7 @@ fun SubtitleSettingsSheet(
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Muat File Subtitle Eksternal (.SRT / .VTT)")
+                Text("Muat File Subtitle Eksternal (.SRT / .VTT / .ASS)")
             }
 
             Spacer(modifier = Modifier.height(20.dp))

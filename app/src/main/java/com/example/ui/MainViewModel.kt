@@ -15,6 +15,7 @@ import com.example.data.model.MediaType
 import com.example.data.model.SubtitleStyleConfig
 import com.example.data.model.SubtitleTrack
 import com.example.data.repository.DeleteMediaResult
+import com.example.data.repository.ExternalFolderPlaylistResolver
 import com.example.data.repository.MediaRepository
 import com.example.data.repository.RenameMediaResult
 import com.example.data.repository.SmartMediaScanner
@@ -91,8 +92,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isExternalSession = MutableStateFlow(false)
     val isExternalSession = _isExternalSession.asStateFlow()
 
+    private val _externalFolderPlaylist = MutableStateFlow<List<MediaItemEntity>>(emptyList())
+    val externalFolderPlaylist = _externalFolderPlaylist.asStateFlow()
+
+    private val _externalFolderAccessNeeded = MutableStateFlow(false)
+    val externalFolderAccessNeeded = _externalFolderAccessNeeded.asStateFlow()
+
+    private val _externalFolderInitialUri = MutableStateFlow<Uri?>(null)
+    val externalFolderInitialUri = _externalFolderInitialUri.asStateFlow()
+
     private var lastExternalUri: String? = null
     private var lastExternalDispatchMs: Long = 0L
+    private var lastExternalDisplayName: String = ""
+    private var lastExternalSizeBytes: Long = 0L
 
     private val _isInPipMode = MutableStateFlow(false)
     val isInPipMode = _isInPipMode.asStateFlow()
@@ -230,7 +242,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (!f.isFile) return@listFiles false
                     val nameLower = f.name.lowercase()
                     val isSub = nameLower.endsWith(".srt") || nameLower.endsWith(".vtt") ||
-                            nameLower.endsWith(".ass") || nameLower.endsWith(".sub")
+                            nameLower.endsWith(".ass") || nameLower.endsWith(".ssa") ||
+                            nameLower.endsWith(".sub")
                     if (!isSub) return@listFiles false
 
                     val fBase = f.nameWithoutExtension.lowercase()
@@ -307,10 +320,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             when (result) {
                 is SmartMediaScanner.ExternalVideoResolveResult.Success -> {
+                    lastExternalDisplayName = result.displayName
+                    lastExternalSizeBytes = result.sizeBytes
+
+                    val folderResult = withContext(Dispatchers.IO) {
+                        ExternalFolderPlaylistResolver.resolvePlaylist(
+                            context = app,
+                            openedUri = uri,
+                            openedMedia = result.media,
+                            openedDisplayName = result.displayName,
+                            openedSizeBytes = result.sizeBytes,
+                            cachedLibraryMedia = allMedia.value
+                        )
+                    }
+                    val localSubTracks = withContext(Dispatchers.IO) {
+                        findLocalFolderSubtitles(result.media)
+                    }
+
                     _isPrivateSession.value = false
                     _isExternalSession.value = true
+                    _externalFolderPlaylist.value = folderResult.playlist
+                    _externalFolderAccessNeeded.value = folderResult.needsFolderPermission
+                    _externalFolderInitialUri.value = folderResult.initialFolderUriHint
                     _initialResumePositionMs.value = 0L
-                    _activeSubtitleTracks.value = emptyList()
+                    _activeSubtitleTracks.value = localSubTracks
                     _subtitleConfig.value = _subtitleConfig.value.copy(isCustomForVideo = false)
                     _activePlayingMedia.value = result.media
                 }
@@ -320,6 +353,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         return true
+    }
+
+    fun grantExternalFolderAccess(treeUri: Uri) {
+        val activeMedia = _activePlayingMedia.value ?: return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val playlistResult = withContext(Dispatchers.IO) {
+                ExternalFolderPlaylistResolver.savePersistedFolderTree(app, treeUri)
+                ExternalFolderPlaylistResolver.buildPlaylistFromSafTree(
+                    context = app,
+                    treeUri = treeUri,
+                    openedMedia = activeMedia,
+                    openedDisplayName = lastExternalDisplayName,
+                    openedSizeBytes = lastExternalSizeBytes
+                )
+            }
+            _externalFolderPlaylist.value = playlistResult.playlist
+            _externalFolderAccessNeeded.value = false
+            _scanMessage.value = if (playlistResult.playlist.size > 1) {
+                "Playlist folder siap: ${playlistResult.playlist.size} video ditemukan"
+            } else {
+                "Izin folder tersimpan (1 video ditemukan di folder ini)"
+            }
+        }
+    }
+
+    fun playFromPlaylist(media: MediaItemEntity) {
+        if (_isExternalSession.value) {
+            viewModelScope.launch {
+                val localSubTracks = withContext(Dispatchers.IO) {
+                    findLocalFolderSubtitles(media)
+                }
+                _initialResumePositionMs.value = 0L
+                _activeSubtitleTracks.value = localSubTracks
+                _subtitleConfig.value = _subtitleConfig.value.copy(isCustomForVideo = false)
+                _activePlayingMedia.value = media
+            }
+        } else {
+            playMedia(media, isPrivate = _isPrivateSession.value)
+        }
     }
 
     fun playMedia(media: MediaItemEntity, isPrivate: Boolean = false) {
@@ -524,6 +597,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _activePlayingMedia.value = null
         _isPrivateSession.value = false
         _isExternalSession.value = false
+        _externalFolderPlaylist.value = emptyList()
+        _externalFolderAccessNeeded.value = false
+        _externalFolderInitialUri.value = null
         _isInPipMode.value = false
     }
 

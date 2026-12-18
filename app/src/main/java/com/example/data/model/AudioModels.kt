@@ -4,7 +4,9 @@ data class AudioTrackItem(
     val index: Int,
     val title: String,
     val language: String,
-    val isSelected: Boolean = false
+    val isSelected: Boolean = false,
+    val groupIndex: Int = -1,
+    val trackIndexInGroup: Int = -1
 )
 
 enum class SimpleEqualizerPreset(val displayName: String) {

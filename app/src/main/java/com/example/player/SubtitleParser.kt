@@ -8,14 +8,20 @@ import java.util.regex.Pattern
 object SubtitleParser {
 
     /**
-     * Parses an SRT or VTT subtitle string into a sorted list of SubtitleCue
+     * Parses an SRT, VTT, or ASS/SSA subtitle string into a sorted list of SubtitleCue
      */
     fun parse(content: String, formatHint: String = "AUTO"): List<SubtitleCue> {
-        val trimmed = content.trim()
-        return if (trimmed.startsWith("WEBVTT") || formatHint.equals("VTT", ignoreCase = true)) {
-            parseVtt(trimmed)
-        } else {
-            parseSrt(trimmed)
+        val cleanContent = content.removePrefix("\uFEFF").trim()
+        if (cleanContent.isEmpty()) return emptyList()
+
+        return when {
+            cleanContent.startsWith("WEBVTT") || formatHint.equals("VTT", ignoreCase = true) ||
+                formatHint.contains("WEBVTT", ignoreCase = true) -> parseVtt(cleanContent)
+            formatHint.equals("ASS", ignoreCase = true) ||
+                formatHint.equals("SSA", ignoreCase = true) ||
+                cleanContent.contains("[Script Info]", ignoreCase = true) ||
+                cleanContent.contains("Dialogue:", ignoreCase = true) -> parseAss(cleanContent)
+            else -> parseSrt(cleanContent)
         }
     }
 
@@ -26,7 +32,7 @@ object SubtitleParser {
         val cues = mutableListOf<SubtitleCue>()
         val timeRegex = Pattern.compile("(\\d{1,2}):(\\d{2}):(\\d{2})[,.](\\d{3})\\s*-->\\s*(\\d{1,2}):(\\d{2}):(\\d{2})[,.](\\d{3})")
 
-        val reader = BufferedReader(StringReader(srtContent))
+        val reader = BufferedReader(StringReader(srtContent.removePrefix("\uFEFF")))
         var line: String? = reader.readLine()
         var startTimeMs = -1L
         var endTimeMs = -1L
@@ -36,7 +42,10 @@ object SubtitleParser {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) {
                 if (startTimeMs >= 0 && endTimeMs > startTimeMs && textBuilder.isNotEmpty()) {
-                    cues.add(SubtitleCue(startTimeMs, endTimeMs, cleanText(textBuilder.toString())))
+                    val cleaned = cleanText(textBuilder.toString())
+                    if (cleaned.isNotEmpty()) {
+                        cues.add(SubtitleCue(startTimeMs, endTimeMs, cleaned))
+                    }
                 }
                 startTimeMs = -1L
                 endTimeMs = -1L
@@ -64,9 +73,11 @@ object SubtitleParser {
             line = reader.readLine()
         }
 
-        // Add last cue if file didn't end with empty line
         if (startTimeMs >= 0 && endTimeMs > startTimeMs && textBuilder.isNotEmpty()) {
-            cues.add(SubtitleCue(startTimeMs, endTimeMs, cleanText(textBuilder.toString())))
+            val cleaned = cleanText(textBuilder.toString())
+            if (cleaned.isNotEmpty()) {
+                cues.add(SubtitleCue(startTimeMs, endTimeMs, cleaned))
+            }
         }
 
         return cues.sortedBy { it.startTimeMs }
@@ -77,10 +88,9 @@ object SubtitleParser {
      */
     fun parseVtt(vttContent: String): List<SubtitleCue> {
         val cues = mutableListOf<SubtitleCue>()
-        // VTT can be HH:MM:SS.mmm or MM:SS.mmm
         val fullRegex = Pattern.compile("(?:(\\d{1,2}):)?(\\d{2}):(\\d{2})\\.(\\d{3})\\s*-->\\s*(?:(\\d{1,2}):)?(\\d{2}):(\\d{2})\\.(\\d{3})")
 
-        val reader = BufferedReader(StringReader(vttContent))
+        val reader = BufferedReader(StringReader(vttContent.removePrefix("\uFEFF")))
         var line: String? = reader.readLine()
         var startTimeMs = -1L
         var endTimeMs = -1L
@@ -95,7 +105,10 @@ object SubtitleParser {
 
             if (trimmed.isEmpty()) {
                 if (startTimeMs >= 0 && endTimeMs > startTimeMs && textBuilder.isNotEmpty()) {
-                    cues.add(SubtitleCue(startTimeMs, endTimeMs, cleanText(textBuilder.toString())))
+                    val cleaned = cleanText(textBuilder.toString())
+                    if (cleaned.isNotEmpty()) {
+                        cues.add(SubtitleCue(startTimeMs, endTimeMs, cleaned))
+                    }
                 }
                 startTimeMs = -1L
                 endTimeMs = -1L
@@ -124,17 +137,76 @@ object SubtitleParser {
         }
 
         if (startTimeMs >= 0 && endTimeMs > startTimeMs && textBuilder.isNotEmpty()) {
-            cues.add(SubtitleCue(startTimeMs, endTimeMs, cleanText(textBuilder.toString())))
+            val cleaned = cleanText(textBuilder.toString())
+            if (cleaned.isNotEmpty()) {
+                cues.add(SubtitleCue(startTimeMs, endTimeMs, cleaned))
+            }
         }
 
         return cues.sortedBy { it.startTimeMs }
     }
 
     /**
-     * Cleans HTML formatting tags like <i>, <b>, <font>
+     * Parses SubStation Alpha (.ssa / .ass) subtitles (external & text Dialogue events)
      */
-    private fun cleanText(text: String): String {
-        return text.replace(Regex("<[^>]*>"), "").trim()
+    fun parseAss(assContent: String): List<SubtitleCue> {
+        val cues = mutableListOf<SubtitleCue>()
+        val reader = BufferedReader(StringReader(assContent.removePrefix("\uFEFF")))
+        var formatColumns: List<String> = listOf(
+            "Layer", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV", "Effect", "Text"
+        )
+        var inEvents = false
+
+        var line: String? = reader.readLine()
+        while (line != null) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("[", ignoreCase = true)) {
+                inEvents = trimmed.equals("[Events]", ignoreCase = true)
+            } else if (trimmed.startsWith("Format:", ignoreCase = true) && (inEvents || trimmed.contains("Start", true))) {
+                formatColumns = trimmed.substringAfter(':').split(',').map { it.trim() }
+            } else if (trimmed.startsWith("Dialogue:", ignoreCase = true)) {
+                val payload = trimmed.substringAfter(':').trimStart()
+                val parts = payload.split(',', limit = formatColumns.size)
+                val startIdx = formatColumns.indexOfFirst { it.equals("Start", ignoreCase = true) }.let { if (it >= 0) it else 1 }
+                val endIdx = formatColumns.indexOfFirst { it.equals("End", ignoreCase = true) }.let { if (it >= 0) it else 2 }
+                val textIdx = formatColumns.indexOfFirst { it.equals("Text", ignoreCase = true) }.let { if (it >= 0) it else (formatColumns.size - 1) }
+
+                if (parts.size > maxOf(startIdx, endIdx, textIdx)) {
+                    val startMs = parseAssTimestamp(parts[startIdx])
+                    val endMs = parseAssTimestamp(parts[endIdx])
+                    val rawText = parts[textIdx]
+                    val cleaned = cleanText(rawText)
+                    if (startMs >= 0 && endMs > startMs && cleaned.isNotEmpty()) {
+                        cues.add(SubtitleCue(startMs, endMs, cleaned))
+                    }
+                }
+            }
+            line = reader.readLine()
+        }
+        return cues.sortedBy { it.startTimeMs }
+    }
+
+    private fun parseAssTimestamp(raw: String): Long {
+        val m = Regex("(\\d{1,2}):(\\d{2}):(\\d{2})[.:](\\d{2,3})").find(raw.trim()) ?: return -1L
+        val h = m.groupValues[1].toIntOrNull() ?: 0
+        val min = m.groupValues[2].toIntOrNull() ?: 0
+        val s = m.groupValues[3].toIntOrNull() ?: 0
+        val fracRaw = m.groupValues[4]
+        val ms = if (fracRaw.length == 2) (fracRaw.toIntOrNull() ?: 0) * 10 else (fracRaw.toIntOrNull() ?: 0)
+        return parseTimestamp(h, min, s, ms)
+    }
+
+    /**
+     * Cleans HTML tags, ASS override blocks {..}, and normalizes line breaks while preserving Unicode.
+     */
+    fun cleanText(text: String): String {
+        return text
+            .replace("\\N", "\n")
+            .replace("\\n", "\n")
+            .replace("\\h", " ")
+            .replace(Regex("\\{[^}]*\\}"), "")
+            .replace(Regex("<[^>]*>"), "")
+            .trim()
     }
 
     private fun parseTimestamp(hours: Int, mins: Int, secs: Int, millis: Int): Long {
@@ -142,7 +214,7 @@ object SubtitleParser {
     }
 
     /**
-     * Binary search to find current subtitle cue at position
+     * Finds active subtitle cue at position with optional timing sync offset.
      */
     fun findCueAt(cues: List<SubtitleCue>, currentPositionMs: Long, timingOffsetMs: Long = 0L): SubtitleCue? {
         val adjustedPos = currentPositionMs + timingOffsetMs
@@ -159,9 +231,6 @@ object SubtitleParser {
         return null
     }
 
-    /**
-     * Creates automatic smart subtitles for demonstration & offline auto-captioning
-     */
     fun generateAutoSubtitles(title: String, durationMs: Long, language: String = "id"): List<SubtitleCue> {
         val list = mutableListOf<SubtitleCue>()
         val stepMs = 5000L

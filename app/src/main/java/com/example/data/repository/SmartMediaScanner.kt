@@ -315,11 +315,15 @@ object SmartMediaScanner {
     }
 
     sealed class ExternalVideoResolveResult {
-        data class Success(val media: MediaItemEntity) : ExternalVideoResolveResult()
+        data class Success(
+            val media: MediaItemEntity,
+            val displayName: String = "",
+            val sizeBytes: Long = 0L
+        ) : ExternalVideoResolveResult()
         data class UnsupportedOrError(val message: String) : ExternalVideoResolveResult()
     }
 
-    private val SUPPORTED_VIDEO_EXTENSIONS = setOf(
+    val SUPPORTED_VIDEO_EXTENSIONS = setOf(
         "mp4", "mkv", "webm", "3gp", "3gpp", "avi", "mov", "m4v", "ts", "mts", "m2ts", "flv", "wmv", "mpeg", "mpg"
     )
 
@@ -419,7 +423,11 @@ object SmartMediaScanner {
             "Gagal membaca metadata berkas video."
         )
 
-        return ExternalVideoResolveResult.Success(media)
+        return ExternalVideoResolveResult.Success(
+            media = media,
+            displayName = resolvedName,
+            sizeBytes = sizeBytes
+        )
     }
 
     /**

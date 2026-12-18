@@ -1540,7 +1540,7 @@ private fun EmptyLibraryCard(
                 .border(1.dp, cs.outlineVariant, RoundedCornerShape(18.dp))
                 .padding(24.dp)
         ) {
-            MoviLishCinemaLogo(size = 56.dp)
+            MoviLishCinemaLogo(size = 64.dp, showFrame = false)
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = when {
