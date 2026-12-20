@@ -52,6 +52,13 @@ object ExternalFolderPlaylistResolver {
         val prefs = context.getSharedPreferences(PREF_EXTERNAL_TREES, Context.MODE_PRIVATE)
         prefs.getStringSet(KEY_SAVED_TREE_URIS, emptySet())?.let { uris.addAll(it) }
 
+        // Also reuse user-granted hidden folder tree URI if already granted
+        try {
+            com.example.data.vault.HiddenVaultManager.getSavedFolderUri(context)?.let {
+                uris.add(it.toString())
+            }
+        } catch (_: Exception) {}
+
         return uris.mapNotNull {
             try {
                 Uri.parse(it)
@@ -89,16 +96,22 @@ object ExternalFolderPlaylistResolver {
         val scheme = openedUri.scheme?.lowercase(Locale.ROOT)
         val folderHintUri = buildInitialFolderUriHint(openedUri)
 
-        // 1. Direct file:// parent directory listing (works for File Manager file:// & accessible local paths)
+        // 1. Direct file:// parent directory listing (works for File Manager file:// & hidden dot-prefixed folders)
         if (scheme == ContentResolver.SCHEME_FILE && !openedUri.path.isNullOrBlank()) {
             val file = File(openedUri.path!!)
             val parentDir = file.parentFile
             if (parentDir != null && parentDir.exists() && parentDir.isDirectory && parentDir.canRead()) {
-                val items = scanPhysicalDirectory(parentDir, openedMedia)
+                val enrichedOpened = if (openedMedia.folderPath.isNullOrBlank()) {
+                    openedMedia.copy(
+                        folderName = parentDir.name,
+                        folderPath = parentDir.absolutePath
+                    )
+                } else openedMedia
+                val items = scanPhysicalDirectory(parentDir, enrichedOpened)
                 if (items.isNotEmpty()) {
                     return finalizePlaylist(
                         candidates = items,
-                        openedMedia = openedMedia,
+                        openedMedia = enrichedOpened,
                         needsFolderPermission = false,
                         initialFolderUriHint = folderHintUri,
                         folderDisplayName = parentDir.name
@@ -143,37 +156,47 @@ object ExternalFolderPlaylistResolver {
                 }
             }
 
-            // Physical fallback if tree points to a readable directory on internal/SD volume
+            // Physical fallback if tree points to a readable directory (including dot-prefixed hidden folders)
             val physicalDir = resolvePhysicalDirFromUri(treeUri)
             if (physicalDir != null && physicalDir.canRead()) {
-                val hasTarget = physicalDir.listFiles()?.any {
-                    it.isFile && it.name.equals(openedDisplayName, ignoreCase = true)
-                } == true
-                if (hasTarget) {
-                    val items = scanPhysicalDirectory(physicalDir, openedMedia)
+                val matchedPhysicalDir = findPhysicalParentDirRecursively(
+                    rootDir = physicalDir,
+                    targetName = openedDisplayName,
+                    maxDepth = 4
+                )
+                if (matchedPhysicalDir != null && matchedPhysicalDir.canRead()) {
+                    val items = scanPhysicalDirectory(matchedPhysicalDir, openedMedia)
                     if (items.size > 1) {
                         return finalizePlaylist(
                             candidates = items,
                             openedMedia = openedMedia,
                             needsFolderPermission = false,
                             initialFolderUriHint = treeUri,
-                            folderDisplayName = physicalDir.name
+                            folderDisplayName = matchedPhysicalDir.name
                         )
                     }
                 }
             }
         }
 
-        // 3. Physical directory resolution directly from externalstorage.documents content:// URI if readable
+        // 3. Physical directory resolution directly from externalstorage.documents or content:// DATA path
+        // Works seamlessly for dot-prefixed hidden folders (e.g., .folder, .film.series, .video_collection)
         val directPhysicalFile = resolvePhysicalFileFromDocumentUri(context, openedUri)
+            ?: resolvePhysicalFileFromMediaStoreData(context, openedUri)
         if (directPhysicalFile != null) {
             val parentDir = directPhysicalFile.parentFile
             if (parentDir != null && parentDir.exists() && parentDir.isDirectory && parentDir.canRead()) {
-                val items = scanPhysicalDirectory(parentDir, openedMedia)
-                if (items.size > 1) {
+                val enrichedOpened = if (openedMedia.folderPath.isNullOrBlank()) {
+                    openedMedia.copy(
+                        folderName = parentDir.name,
+                        folderPath = parentDir.absolutePath
+                    )
+                } else openedMedia
+                val items = scanPhysicalDirectory(parentDir, enrichedOpened)
+                if (items.isNotEmpty()) {
                     return finalizePlaylist(
                         candidates = items,
-                        openedMedia = openedMedia,
+                        openedMedia = enrichedOpened,
                         needsFolderPermission = false,
                         initialFolderUriHint = folderHintUri,
                         folderDisplayName = parentDir.name
@@ -431,29 +454,119 @@ object ExternalFolderPlaylistResolver {
         if (foundInRoot) return rootDoc
 
         // If externalstorage document URI specifies subfolder path inside a broader persisted tree
+        // Handles dot-prefixed segments like ".folder.film.series.video_collection"
         try {
             if (DocumentsContract.isDocumentUri(context, openedUri) &&
                 openedUri.authority == "com.android.externalstorage.documents"
             ) {
                 val docId = DocumentsContract.getDocumentId(openedUri)
                 val treeId = DocumentsContract.getTreeDocumentId(treeUri)
-                if (docId.startsWith(treeId) && docId.contains('/')) {
-                    val parentDocId = docId.substringBeforeLast('/')
-                    val relativeFromTree = parentDocId.removePrefix(treeId).trimStart('/')
-                    var cursorDoc: DocumentFile? = rootDoc
-                    if (relativeFromTree.isNotBlank()) {
-                        for (segment in relativeFromTree.split('/')) {
-                            cursorDoc = cursorDoc?.findFile(segment)
-                            if (cursorDoc == null) break
+                val docColon = docId.indexOf(':')
+                val treeColon = treeId.indexOf(':')
+                if (docColon != -1 && treeColon != -1) {
+                    val docVol = docId.substring(0, docColon)
+                    val treeVol = treeId.substring(0, treeColon)
+                    val docRel = docId.substring(docColon + 1).trim('/')
+                    val treeRel = treeId.substring(treeColon + 1).trim('/')
+                    if (docVol.equals(treeVol, ignoreCase = true) &&
+                        (treeRel.isEmpty() || docRel == treeRel || docRel.startsWith("$treeRel/"))
+                    ) {
+                        val parentRel = if (docRel.contains('/')) docRel.substringBeforeLast('/') else ""
+                        val relativeFromTree = if (treeRel.isEmpty()) {
+                            parentRel
+                        } else {
+                            parentRel.removePrefix(treeRel).trim('/')
                         }
-                    }
-                    if (cursorDoc != null && cursorDoc.isDirectory) {
-                        return cursorDoc
+                        var cursorDoc: DocumentFile? = rootDoc
+                        if (relativeFromTree.isNotBlank()) {
+                            for (segment in relativeFromTree.split('/')) {
+                                if (segment.isBlank()) continue
+                                cursorDoc = cursorDoc?.findFile(segment)
+                                    ?: cursorDoc?.listFiles()?.firstOrNull {
+                                        it.isDirectory && it.name.equals(segment, ignoreCase = false)
+                                    }
+                                if (cursorDoc == null) break
+                            }
+                        }
+                        if (cursorDoc != null && cursorDoc.isDirectory) {
+                            return cursorDoc
+                        }
                     }
                 }
             }
         } catch (_: Exception) {}
 
+        // Bounded DFS fallback inside persisted tree (strictly returns the single containing directory)
+        return findDocumentFolderRecursively(
+            dirDoc = rootDoc,
+            openedUri = openedUri,
+            openedDisplayName = openedDisplayName,
+            openedSizeBytes = openedSizeBytes,
+            depth = 0,
+            maxDepth = 4
+        )
+    }
+
+    private fun findDocumentFolderRecursively(
+        dirDoc: DocumentFile,
+        openedUri: Uri,
+        openedDisplayName: String,
+        openedSizeBytes: Long,
+        depth: Int,
+        maxDepth: Int
+    ): DocumentFile? {
+        if (depth > maxDepth) return null
+        val children = try {
+            dirDoc.listFiles()
+        } catch (_: Exception) {
+            return null
+        }
+        for (child in children) {
+            if (child.isFile) {
+                val matches = child.uri == openedUri ||
+                    (openedDisplayName.isNotBlank() &&
+                        child.name.equals(openedDisplayName, ignoreCase = true) &&
+                        (openedSizeBytes <= 0L || child.length() <= 0L || child.length() == openedSizeBytes))
+                if (matches) return dirDoc
+            }
+        }
+        if (depth < maxDepth) {
+            for (child in children) {
+                if (child.isDirectory) {
+                    val found = findDocumentFolderRecursively(
+                        dirDoc = child,
+                        openedUri = openedUri,
+                        openedDisplayName = openedDisplayName,
+                        openedSizeBytes = openedSizeBytes,
+                        depth = depth + 1,
+                        maxDepth = maxDepth
+                    )
+                    if (found != null) return found
+                }
+            }
+        }
+        return null
+    }
+
+    private fun findPhysicalParentDirRecursively(
+        rootDir: File,
+        targetName: String,
+        maxDepth: Int,
+        depth: Int = 0
+    ): File? {
+        if (depth > maxDepth || !rootDir.exists() || !rootDir.isDirectory || !rootDir.canRead()) return null
+        val children = rootDir.listFiles() ?: return null
+        if (targetName.isNotBlank() && children.any { it.isFile && it.name.equals(targetName, ignoreCase = true) }) {
+            return rootDir
+        }
+        if (depth < maxDepth) {
+            for (child in children) {
+                if (child.isDirectory && child.canRead()) {
+                    val found = findPhysicalParentDirRecursively(child, targetName, maxDepth, depth + 1)
+                    if (found != null) return found
+                }
+            }
+        }
         return null
     }
 
@@ -649,6 +762,32 @@ object ExternalFolderPlaylistResolver {
                     if (f.exists() && f.isFile) f else null
                 } else null
             } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun resolvePhysicalFileFromMediaStoreData(context: Context, uri: Uri): File? {
+        return try {
+            context.contentResolver.query(
+                uri,
+                arrayOf(MediaStore.Video.Media.DATA),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(MediaStore.Video.Media.DATA)
+                    if (idx != -1) {
+                        val path = cursor.getString(idx)
+                        if (!path.isNullOrBlank()) {
+                            val f = File(path)
+                            if (f.exists() && f.isFile) return f
+                        }
+                    }
+                }
+            }
+            null
         } catch (_: Exception) {
             null
         }

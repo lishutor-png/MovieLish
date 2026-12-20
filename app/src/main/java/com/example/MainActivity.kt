@@ -147,6 +147,7 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         // Automatically prune and sync when returning from other apps
         viewModel.refreshLibrary()
+        viewModel.refreshScheduledStopState()
     }
 }
 
@@ -187,6 +188,12 @@ fun MoviLishApp(
     val externalFolderInitialUri by viewModel.externalFolderInitialUri.collectAsStateWithLifecycle()
     val isInPipMode by viewModel.isInPipMode.collectAsStateWithLifecycle()
     val isBackgroundPlayEnabled by viewModel.isBackgroundPlayEnabled.collectAsStateWithLifecycle()
+    val screenSleepWhenPaused by viewModel.screenSleepWhenPaused.collectAsStateWithLifecycle()
+    val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
+    val sleepTimerRemainingSeconds by viewModel.sleepTimerRemainingSeconds.collectAsStateWithLifecycle()
+    val scheduledStopState by viewModel.scheduledStopState.collectAsStateWithLifecycle()
+    val scheduledStopRemainingSeconds by viewModel.scheduledStopRemainingSeconds.collectAsStateWithLifecycle()
+    val deleteFailureReport by viewModel.deleteFailureReport.collectAsStateWithLifecycle()
 
     var showBrandSplash by remember {
         mutableStateOf(!launchedWithExternalIntent && !isExternalSession && activePlayingMedia == null)
@@ -415,6 +422,20 @@ fun MoviLishApp(
                 showExternalFolderAccessAction = isExternalSession && externalFolderAccessNeeded,
                 onRequestExternalFolderAccess = {
                     externalFolderPickerLauncher.launch(externalFolderInitialUri)
+                },
+                screenSleepWhenPaused = screenSleepWhenPaused,
+                sleepTimerState = sleepTimerState,
+                sleepTimerRemainingSeconds = sleepTimerRemainingSeconds,
+                onSetSleepTimer = { viewModel.setSleepTimer(it) },
+                onExtendSleepTimer = { viewModel.extendSleepTimer(it) },
+                onCancelSleepTimer = { viewModel.cancelSleepTimer() },
+                scheduledStopState = scheduledStopState,
+                scheduledStopRemainingSeconds = scheduledStopRemainingSeconds,
+                onSnoozeScheduledStop = { viewModel.snoozeScheduledStop(it) },
+                onSkipScheduledStopToday = { viewModel.skipScheduledStopToday() },
+                autoStopEvents = viewModel.autoStopEvent,
+                onDeleteCurrentVideo = { target, playlist ->
+                    viewModel.deleteCurrentPlayingVideo(target, playlist)
                 }
             )
         }
@@ -634,7 +655,9 @@ fun MoviLishApp(
                     onDeleteMultipleMedia = { viewModel.deleteMultipleMedia(it) },
                     onRenameMedia = { item, newName -> viewModel.renameMedia(item, newName) },
                     onRemoveFromContinueWatching = { viewModel.removeFromContinueWatching(it.id) },
-                    onTriggerVault = onTriggerVault
+                    onTriggerVault = onTriggerVault,
+                    deleteFailureReport = deleteFailureReport,
+                    onDismissDeleteFailureReport = { viewModel.dismissDeleteFailureReport() }
                 )
 
                 1 -> CloudStorageScreen(
@@ -661,7 +684,17 @@ fun MoviLishApp(
                     currentNightMode = nightMode,
                     onSelectNightMode = { viewModel.setNightMode(it) },
                     isBackgroundPlayEnabled = isBackgroundPlayEnabled,
-                    onToggleBackgroundPlay = { viewModel.toggleBackgroundPlay() }
+                    onToggleBackgroundPlay = { viewModel.toggleBackgroundPlay() },
+                    screenSleepWhenPaused = screenSleepWhenPaused,
+                    onToggleScreenSleepWhenPaused = { viewModel.toggleScreenSleepWhenPaused() },
+                    sleepTimerState = sleepTimerState,
+                    sleepTimerRemainingSeconds = sleepTimerRemainingSeconds,
+                    onSetSleepTimer = { viewModel.setSleepTimer(it) },
+                    scheduledStopState = scheduledStopState,
+                    onUpdateScheduledStop = { enabled, hour, minute ->
+                        viewModel.updateScheduledStop(enabled, hour, minute)
+                    },
+                    onSkipScheduledStopToday = { viewModel.skipScheduledStopToday() }
                 )
             }
         }

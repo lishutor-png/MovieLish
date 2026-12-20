@@ -19,13 +19,22 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 sealed class DeleteMediaResult {
-    data class Success(val deletedCount: Int) : DeleteMediaResult()
+    data class Success(
+        val deletedCount: Int,
+        val deletedIds: List<String> = emptyList(),
+        val failedItems: List<Pair<MediaItemEntity, String>> = emptyList()
+    ) : DeleteMediaResult()
     data class RequiresConsent(
         val intentSender: android.content.IntentSender,
         val targetIds: List<String>,
-        val targetItems: List<MediaItemEntity> = emptyList()
+        val targetItems: List<MediaItemEntity> = emptyList(),
+        val alreadyDeletedIds: List<String> = emptyList(),
+        val failedItems: List<Pair<MediaItemEntity, String>> = emptyList()
     ) : DeleteMediaResult()
-    data class Error(val message: String) : DeleteMediaResult()
+    data class Error(
+        val message: String,
+        val failedItems: List<Pair<MediaItemEntity, String>> = emptyList()
+    ) : DeleteMediaResult()
 }
 
 sealed class RenameMediaResult {
@@ -120,16 +129,27 @@ class MediaRepository(private val database: MoviLishDatabase) {
         val contentUrisToRequest = mutableListOf<Uri>()
         val itemsNeedingConsent = mutableListOf<MediaItemEntity>()
         val successfullyDeletedIds = mutableListOf<String>()
+        val failedItems = mutableListOf<Pair<MediaItemEntity, String>>()
 
         for (item in items) {
             var isDeleted = false
             var realFilePath: String? = null
+            var failureReason: String? = null
+            var needsConsentForItem = false
+
+            // Safety check: only delete video files, never parent folders or non-video files
+            if (!isDeletableVideoItem(item, context)) {
+                failedItems.add(item to "Berkas bukan video yang didukung atau merupakan folder")
+                continue
+            }
+
+            val isContentUri = item.fileUri.startsWith("content://")
 
             // 1. Resolve real physical file path if possible
             try {
                 if (item.fileUri.startsWith("file://")) {
                     realFilePath = Uri.parse(item.fileUri).path
-                } else if (item.fileUri.startsWith("content://")) {
+                } else if (isContentUri) {
                     val uri = Uri.parse(item.fileUri)
                     try {
                         context.contentResolver.query(
@@ -151,13 +171,13 @@ class MediaRepository(private val database: MoviLishDatabase) {
                     realFilePath = item.fileUri
                 }
 
-                // If realFilePath not resolved, search within folderPath
+                // If realFilePath not resolved, match exact filename inside folderPath (never fuzzy prefixes)
                 if (realFilePath.isNullOrBlank() && !item.folderPath.isNullOrBlank()) {
                     val folder = java.io.File(item.folderPath)
                     if (folder.exists() && folder.isDirectory) {
                         val candidates = folder.listFiles { f ->
-                            f.isFile && (f.name == item.title || f.nameWithoutExtension == item.title ||
-                                    f.name.startsWith(item.title, ignoreCase = true))
+                            f.isFile && (f.name == item.title || f.nameWithoutExtension == item.title) &&
+                                f.extension.lowercase() in SmartMediaScanner.SUPPORTED_VIDEO_EXTENSIONS
                         }
                         if (!candidates.isNullOrEmpty()) {
                             realFilePath = candidates.first().absolutePath
@@ -166,79 +186,109 @@ class MediaRepository(private val database: MoviLishDatabase) {
                 }
             } catch (_: Exception) {}
 
-            // 2. Physical File Deletion
+            // 2. Physical File Deletion (never delete a directory!)
             if (!realFilePath.isNullOrBlank()) {
                 try {
                     val f = java.io.File(realFilePath)
+                    if (f.isDirectory) {
+                        failedItems.add(item to "Target adalah folder, bukan berkas video")
+                        continue
+                    }
                     if (f.exists()) {
                         val ok = f.delete()
                         if (ok || !f.exists()) {
                             isDeleted = true
+                        } else {
+                            failureReason = "Izin hapus berkas ditolak oleh sistem atau penyimpanan hanya-baca"
                         }
-                    } else {
-                        isDeleted = true
+                    } else if (!isContentUri) {
+                        // Only treat missing physical path as already deleted for direct file:// paths
+                        failureReason = "Berkas video fisik tidak ditemukan di penyimpanan"
                     }
-                } catch (_: Exception) {}
+                } catch (e: SecurityException) {
+                    failureReason = "Izin hapus berkas ditolak: ${e.message ?: "akses dibatasi"}"
+                } catch (e: Exception) {
+                    failureReason = "Gagal menghapus berkas: ${e.message ?: "kesalahan I/O"}"
+                }
             }
 
             // 3. Storage Access Framework (SAF) Document Deletion if applicable
-            if (item.fileUri.startsWith("content://")) {
+            if (isContentUri && !isDeleted) {
                 val uri = Uri.parse(item.fileUri)
                 try {
                     if (android.provider.DocumentsContract.isDocumentUri(context, uri)) {
                         val ok = android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri)
                         if (ok) isDeleted = true
                     }
+                } catch (e: SecurityException) {
+                    failureReason = "Izin hapus dokumen SAF tidak tersedia"
                 } catch (_: Exception) {}
 
-                try {
-                    val docFile = androidx.documentfile.provider.DocumentFile.fromSingleUri(context, uri)
-                    if (docFile != null && docFile.exists()) {
-                        if (docFile.delete()) isDeleted = true
-                    }
-                } catch (_: Exception) {}
+                if (!isDeleted) {
+                    try {
+                        val docFile = androidx.documentfile.provider.DocumentFile.fromSingleUri(context, uri)
+                        if (docFile != null && docFile.exists()) {
+                            if (docFile.isDirectory) {
+                                failedItems.add(item to "Target adalah folder, bukan berkas video")
+                                continue
+                            }
+                            if (docFile.delete()) isDeleted = true
+                        }
+                    } catch (e: SecurityException) {
+                        failureReason = "Izin hapus dokumen SAF tidak tersedia"
+                    } catch (_: Exception) {}
+                }
             }
 
             // 4. ContentResolver Deletion for MediaStore
-            if (item.fileUri.startsWith("content://")) {
+            if (isContentUri && !isDeleted) {
                 val uri = Uri.parse(item.fileUri)
                 try {
                     val rows = context.contentResolver.delete(uri, null, null)
                     if (rows > 0) {
                         isDeleted = true
-                    } else if (!isDeleted) {
-                        // Might require scoped storage consent on Android 11+
+                    } else {
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                             contentUrisToRequest.add(uri)
                             itemsNeedingConsent.add(item)
+                            needsConsentForItem = true
+                        } else if (failureReason == null) {
+                            failureReason = "Berkas tidak dapat dihapus dari MediaStore"
                         }
                     }
                 } catch (e: Exception) {
                     // On Android 10 (Q) RecoverableSecurityException
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && e is android.app.RecoverableSecurityException) {
+                        if (successfullyDeletedIds.isNotEmpty()) {
+                            blacklistEditor.apply()
+                            finalizeDeletion(successfullyDeletedIds, context)
+                        }
                         return@withContext DeleteMediaResult.RequiresConsent(
                             intentSender = e.userAction.actionIntent.intentSender,
                             targetIds = listOf(item.id),
-                            targetItems = listOf(item)
+                            targetItems = listOf(item),
+                            alreadyDeletedIds = successfullyDeletedIds.toList(),
+                            failedItems = failedItems.toList()
                         )
                     }
                     // On Android 11+ (R) SecurityException
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                         contentUrisToRequest.add(uri)
                         itemsNeedingConsent.add(item)
+                        needsConsentForItem = true
+                    } else {
+                        failureReason = "Izin menghapus berkas ditolak oleh sistem"
                     }
                 }
             }
 
-            // 5. If confirmed deleted physically or via content resolver
+            // 5. Record result strictly: only remove & blacklist confirmed deletions
             if (isDeleted) {
                 successfullyDeletedIds.add(item.id)
-                // Add to persistent blacklist so it is never re-indexed on app launch
                 blacklistEditor.putBoolean(item.id, true)
                 blacklistEditor.putBoolean(item.fileUri, true)
                 if (!realFilePath.isNullOrBlank()) {
                     blacklistEditor.putBoolean(realFilePath, true)
-                    // Notify OS MediaScanner that this file is deleted
                     try {
                         android.media.MediaScannerConnection.scanFile(
                             context,
@@ -248,9 +298,16 @@ class MediaRepository(private val database: MoviLishDatabase) {
                         )
                     } catch (_: Exception) {}
                 }
+            } else if (!needsConsentForItem) {
+                failedItems.add(item to (failureReason ?: "Berkas tidak memiliki izin hapus"))
             }
         }
         blacklistEditor.apply()
+
+        // Clean DB records for items that already succeeded before consent prompt
+        if (successfullyDeletedIds.isNotEmpty()) {
+            finalizeDeletion(successfullyDeletedIds, context)
+        }
 
         // If Scoped Storage requires OS confirmation dialog on Android 11+
         if (contentUrisToRequest.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
@@ -259,20 +316,59 @@ class MediaRepository(private val database: MoviLishDatabase) {
                 return@withContext DeleteMediaResult.RequiresConsent(
                     intentSender = pendingIntent.intentSender,
                     targetIds = itemsNeedingConsent.map { it.id },
-                    targetItems = itemsNeedingConsent
+                    targetItems = itemsNeedingConsent,
+                    alreadyDeletedIds = successfullyDeletedIds.toList(),
+                    failedItems = failedItems.toList()
                 )
             } catch (e: Exception) {
-                e.printStackTrace()
+                itemsNeedingConsent.forEach { pending ->
+                    failedItems.add(pending to "Izin hapus sistem diperlukan: ${e.message ?: "tidak dapat meminta persetujuan"}")
+                }
             }
         }
 
-        // Clean DB records for items that succeeded
         if (successfullyDeletedIds.isNotEmpty()) {
-            finalizeDeletion(successfullyDeletedIds, context)
-            return@withContext DeleteMediaResult.Success(successfullyDeletedIds.size)
+            return@withContext DeleteMediaResult.Success(
+                deletedCount = successfullyDeletedIds.size,
+                deletedIds = successfullyDeletedIds.toList(),
+                failedItems = failedItems.toList()
+            )
         }
 
-        DeleteMediaResult.Success(0)
+        val errorSummary = if (failedItems.isNotEmpty()) {
+            failedItems.first().second
+        } else {
+            "Gagal menghapus berkas video yang dipilih"
+        }
+        DeleteMediaResult.Error(errorSummary, failedItems.toList())
+    }
+
+    private fun isDeletableVideoItem(item: MediaItemEntity, context: Context): Boolean {
+        val uriStr = item.fileUri
+        if (uriStr.isBlank()) return false
+        if (uriStr.startsWith("file://")) {
+            val path = Uri.parse(uriStr).path ?: return false
+            val f = java.io.File(path)
+            if (f.exists() && f.isDirectory) return false
+            val ext = f.extension.lowercase()
+            return ext.isBlank() || ext in SmartMediaScanner.SUPPORTED_VIDEO_EXTENSIONS
+        }
+        if (uriStr.startsWith("/")) {
+            val f = java.io.File(uriStr)
+            if (f.exists() && f.isDirectory) return false
+            val ext = f.extension.lowercase()
+            return ext.isBlank() || ext in SmartMediaScanner.SUPPORTED_VIDEO_EXTENSIONS
+        }
+        if (uriStr.startsWith("content://")) {
+            val uri = Uri.parse(uriStr)
+            val mime = try { context.contentResolver.getType(uri)?.lowercase() } catch (_: Exception) { null }
+            if (mime != null && !mime.startsWith("video/") && mime != "application/x-matroska" && mime != "application/octet-stream" && mime != "application/mp4") {
+                return false
+            }
+            val fmt = item.format.lowercase().removePrefix(".")
+            return fmt.isBlank() || fmt in SmartMediaScanner.SUPPORTED_VIDEO_EXTENSIONS || mime?.startsWith("video/") == true
+        }
+        return false
     }
 
     suspend fun completeDeletionAfterConsent(items: List<MediaItemEntity>, context: Context) = withContext(Dispatchers.IO) {

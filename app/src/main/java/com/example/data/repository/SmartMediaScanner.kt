@@ -273,6 +273,12 @@ object SmartMediaScanner {
                             }
                         }
 
+                        // Main library rule: keep dot-prefixed hidden folders out of main collection.
+                        // (External playback via File Manager uses ExternalFolderPlaylistResolver separately.)
+                        if (isInsideHiddenFolder(folderPath, folderName)) {
+                            continue
+                        }
+
                         // Check if already in list
                         if (list.any { item -> item.fileUri == contentUri }) continue
 
@@ -564,6 +570,21 @@ object SmartMediaScanner {
             "video/x-ms-wmv" -> "WMV"
             else -> mimeType.substringAfter('/', "VIDEO").uppercase().take(8)
         }
+    }
+
+    fun isInsideHiddenFolder(folderPath: String?, folderName: String?): Boolean {
+        if (!folderName.isNullOrBlank() && folderName.startsWith(".") && folderName != "." && folderName != "..") {
+            return true
+        }
+        if (!folderPath.isNullOrBlank()) {
+            val segments = folderPath.replace('\\', '/').split('/')
+            for (seg in segments) {
+                if (seg.startsWith(".") && seg != "." && seg != "..") {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     fun formatFileSize(bytes: Long): String {

@@ -20,10 +20,17 @@ import com.example.data.repository.MediaRepository
 import com.example.data.repository.RenameMediaResult
 import com.example.data.repository.SmartMediaScanner
 import com.example.data.vault.HiddenVaultManager
+import com.example.player.AutoStopReason
+import com.example.player.ScheduledStopEventBus
+import com.example.player.ScheduledStopManager
+import com.example.player.ScheduledStopState
+import com.example.player.SleepTimerOption
+import com.example.player.SleepTimerState
 import com.example.util.NaturalOrderComparator
 import com.example.util.VideoThumbnailHelper
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -112,8 +119,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isBackgroundPlayEnabled = MutableStateFlow(true)
     val isBackgroundPlayEnabled = _isBackgroundPlayEnabled.asStateFlow()
 
+    private val playerPrefs by lazy {
+        getApplication<Application>().getSharedPreferences("movilish_player_settings", android.content.Context.MODE_PRIVATE)
+    }
+
+    private val _screenSleepWhenPaused = MutableStateFlow(
+        getApplication<Application>()
+            .getSharedPreferences("movilish_player_settings", android.content.Context.MODE_PRIVATE)
+            .getBoolean(KEY_SCREEN_SLEEP_WHEN_PAUSED, true)
+    )
+    val screenSleepWhenPaused = _screenSleepWhenPaused.asStateFlow()
+
+    // Shared Sleep Timer State (accessible from both Player & Settings)
+    private val _sleepTimerState = MutableStateFlow(SleepTimerState())
+    val sleepTimerState = _sleepTimerState.asStateFlow()
+
+    private val _sleepTimerRemainingSeconds = MutableStateFlow(0L)
+    val sleepTimerRemainingSeconds = _sleepTimerRemainingSeconds.asStateFlow()
+
+    // Daily Scheduled Stop State
+    private val _scheduledStopState = MutableStateFlow(ScheduledStopManager.loadState(getApplication()))
+    val scheduledStopState = _scheduledStopState.asStateFlow()
+
+    private val _scheduledStopRemainingSeconds = MutableStateFlow(0L)
+    val scheduledStopRemainingSeconds = _scheduledStopRemainingSeconds.asStateFlow()
+
+    private val _autoStopEvent = MutableSharedFlow<AutoStopReason>(extraBufferCapacity = 4)
+    val autoStopEvent = _autoStopEvent.asSharedFlow()
+
+    // Per-file delete failure summary (filename -> reason)
+    private val _deleteFailureReport = MutableStateFlow<List<Pair<String, String>>?>(null)
+    val deleteFailureReport = _deleteFailureReport.asStateFlow()
+
     companion object {
         const val EXTRA_EXTERNAL_INTENT_HANDLED = "com.example.movilish.EXTRA_EXTERNAL_INTENT_HANDLED"
+        const val KEY_SCREEN_SLEEP_WHEN_PAUSED = "screen_sleep_when_paused"
+        const val WARNING_THRESHOLD_SECONDS = 300L
+        const val SHORT_TIMER_WARNING_SECONDS = 60L
     }
 
     // Hidden Folder Vault State
@@ -146,6 +188,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var pendingDeleteIds: List<String> = emptyList()
     private var pendingDeleteItems: List<MediaItemEntity> = emptyList()
+    private var pendingDeleteFromPlayer: Boolean = false
+    private var pendingDeleteNextMedia: MediaItemEntity? = null
+    private var pendingDeleteAlreadyIds: List<String> = emptyList()
 
     // IntentSender for Scoped Storage physical rename consent
     private val _renamePendingIntent = MutableSharedFlow<IntentSenderRequest>()
@@ -181,6 +226,167 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.initializeCuratedMediaIfNeeded(getApplication())
         }
+        ScheduledStopManager.rescheduleIfEnabled(getApplication())
+        startAutoStopMonitors()
+    }
+
+    private fun startAutoStopMonitors() {
+        viewModelScope.launch {
+            ScheduledStopEventBus.events.collect {
+                handleScheduledStopTriggered()
+            }
+        }
+        viewModelScope.launch {
+            while (true) {
+                tickSleepTimer()
+                tickScheduledStop()
+                delay(1000L)
+            }
+        }
+    }
+
+    fun setScreenSleepWhenPaused(enabled: Boolean) {
+        _screenSleepWhenPaused.value = enabled
+        playerPrefs.edit().putBoolean(KEY_SCREEN_SLEEP_WHEN_PAUSED, enabled).apply()
+    }
+
+    fun toggleScreenSleepWhenPaused() {
+        setScreenSleepWhenPaused(!_screenSleepWhenPaused.value)
+    }
+
+    fun setSleepTimer(newState: SleepTimerState) {
+        _sleepTimerState.value = newState
+        if (newState.option == SleepTimerOption.OFF || newState.option == SleepTimerOption.END_OF_VIDEO) {
+            _sleepTimerRemainingSeconds.value = 0L
+        } else {
+            val rem = ((newState.targetTimestampMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+            _sleepTimerRemainingSeconds.value = rem
+        }
+    }
+
+    fun extendSleepTimer(addMinutes: Int, nowMs: Long = System.currentTimeMillis()) {
+        val current = _sleepTimerState.value
+        val base = maxOf(current.targetTimestampMs, nowMs)
+        val newTarget = base + (addMinutes.coerceAtLeast(1) * 60_000L)
+        val newTotalMins = ((newTarget - nowMs) / 60_000L).toInt().coerceAtLeast(1)
+        _sleepTimerState.value = current.copy(
+            option = SleepTimerOption.CUSTOM,
+            isCustom = true,
+            customMinutes = newTotalMins.coerceIn(1, 180),
+            initialDurationMinutes = newTotalMins,
+            targetTimestampMs = newTarget,
+            warningShownForTargetMs = 0L,
+            isWarningVisible = false
+        )
+        _sleepTimerRemainingSeconds.value = ((newTarget - nowMs) / 1000L).coerceAtLeast(0L)
+    }
+
+    fun cancelSleepTimer() {
+        _sleepTimerState.value = SleepTimerState(option = SleepTimerOption.OFF)
+        _sleepTimerRemainingSeconds.value = 0L
+    }
+
+    fun updateScheduledStop(enabled: Boolean, hour: Int, minute: Int) {
+        val updated = ScheduledStopManager.saveConfig(getApplication(), enabled, hour, minute)
+        _scheduledStopState.value = updated
+        if (!enabled) {
+            _scheduledStopRemainingSeconds.value = 0L
+        }
+    }
+
+    fun snoozeScheduledStop(addMinutes: Int, nowMs: Long = System.currentTimeMillis()) {
+        val current = _scheduledStopState.value
+        val updated = ScheduledStopManager.snooze(
+            context = getApplication(),
+            addMinutes = addMinutes,
+            baseTriggerMs = current.nextTriggerMs,
+            nowMs = nowMs
+        )
+        _scheduledStopState.value = updated
+        _scheduledStopRemainingSeconds.value = if (updated.nextTriggerMs > nowMs) {
+            ((updated.nextTriggerMs - nowMs) / 1000L).coerceAtLeast(0L)
+        } else 0L
+    }
+
+    fun skipScheduledStopToday(nowMs: Long = System.currentTimeMillis()) {
+        val updated = ScheduledStopManager.skipToday(getApplication(), nowMs)
+        _scheduledStopState.value = updated
+        _scheduledStopRemainingSeconds.value = 0L
+    }
+
+    fun refreshScheduledStopState() {
+        _scheduledStopState.value = ScheduledStopManager.loadState(getApplication())
+    }
+
+    fun tickSleepTimer(nowMs: Long = System.currentTimeMillis()) {
+        val current = _sleepTimerState.value
+        if (current.option == SleepTimerOption.OFF || current.option == SleepTimerOption.END_OF_VIDEO) {
+            return
+        }
+        val remainingSec = (current.targetTimestampMs - nowMs) / 1000L
+        _sleepTimerRemainingSeconds.value = remainingSec.coerceAtLeast(0L)
+
+        if (remainingSec <= 0L) {
+            _sleepTimerState.value = SleepTimerState(option = SleepTimerOption.OFF)
+            _sleepTimerRemainingSeconds.value = 0L
+            _autoStopEvent.tryEmit(AutoStopReason.SleepTimer)
+            return
+        }
+
+        val warnThreshold = if (current.initialDurationMinutes in 1..5) {
+            SHORT_TIMER_WARNING_SECONDS
+        } else {
+            WARNING_THRESHOLD_SECONDS
+        }
+
+        if (remainingSec <= warnThreshold &&
+            current.warningShownForTargetMs != current.targetTimestampMs &&
+            _activePlayingMedia.value != null
+        ) {
+            _sleepTimerState.value = current.copy(
+                warningShownForTargetMs = current.targetTimestampMs,
+                isWarningVisible = true
+            )
+        }
+    }
+
+    fun tickScheduledStop(nowMs: Long = System.currentTimeMillis()) {
+        val current = _scheduledStopState.value
+        if (!current.enabled || current.nextTriggerMs <= 0L) {
+            _scheduledStopRemainingSeconds.value = 0L
+            return
+        }
+        val remainingSec = (current.nextTriggerMs - nowMs) / 1000L
+        _scheduledStopRemainingSeconds.value = remainingSec.coerceAtLeast(0L)
+
+        if (remainingSec <= 0L) {
+            handleScheduledStopTriggered(nowMs)
+            return
+        }
+
+        if (remainingSec <= WARNING_THRESHOLD_SECONDS &&
+            current.warningShownForTriggerMs != current.nextTriggerMs &&
+            _activePlayingMedia.value != null
+        ) {
+            ScheduledStopManager.markWarningShown(getApplication(), current.nextTriggerMs)
+            _scheduledStopState.value = current.copy(
+                warningShownForTriggerMs = current.nextTriggerMs,
+                isWarningVisible = true
+            )
+        }
+    }
+
+    private fun handleScheduledStopTriggered(nowMs: Long = System.currentTimeMillis()) {
+        val nextDayState = ScheduledStopManager.consumeFiredTriggerAndRescheduleNextDay(getApplication(), nowMs)
+        _scheduledStopState.value = nextDayState
+        _scheduledStopRemainingSeconds.value = 0L
+        if (_activePlayingMedia.value != null) {
+            _autoStopEvent.tryEmit(AutoStopReason.ScheduledStop)
+        }
+    }
+
+    fun dismissDeleteFailureReport() {
+        _deleteFailureReport.value = null
     }
 
     fun importPickedVideo(uri: android.net.Uri) {
@@ -486,25 +692,116 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         deleteMultipleMedia(listOf(item))
     }
 
+    fun deleteCurrentPlayingVideo(media: MediaItemEntity, currentPlaylist: List<MediaItemEntity>) {
+        val nextMedia = resolveNextMediaAfterDeletion(media, currentPlaylist)
+        if (_isPrivateSession.value) {
+            viewModelScope.launch {
+                val ok = HiddenVaultManager.deleteHiddenVideo(getApplication(), media)
+                if (ok) {
+                    _vaultVideos.value = _vaultVideos.value.filter { it.id != media.id }
+                    VideoThumbnailHelper.clearCache()
+                    _scanMessage.value = "Video '${media.title}' berhasil dihapus permanen"
+                    advanceOrCloseAfterPlayerDelete(media.id, nextMedia)
+                } else {
+                    _scanMessage.value = "Gagal menghapus video '${media.title}'. Izin atau akses berkas ditolak."
+                }
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            val result = repository.deleteMediaItems(listOf(media), getApplication())
+            when (result) {
+                is DeleteMediaResult.RequiresConsent -> {
+                    pendingDeleteIds = result.targetIds
+                    pendingDeleteItems = result.targetItems.ifEmpty { listOf(media) }
+                    pendingDeleteAlreadyIds = result.alreadyDeletedIds
+                    pendingDeleteFromPlayer = true
+                    pendingDeleteNextMedia = nextMedia
+                    _deletePendingIntent.emit(IntentSenderRequest.Builder(result.intentSender).build())
+                }
+                is DeleteMediaResult.Success -> {
+                    VideoThumbnailHelper.clearCache()
+                    removeIdsFromActivePlaylists(result.deletedIds.ifEmpty { listOf(media.id) })
+                    _scanMessage.value = "Video '${media.title}' berhasil dihapus permanen"
+                    advanceOrCloseAfterPlayerDelete(media.id, nextMedia)
+                }
+                is DeleteMediaResult.Error -> {
+                    _scanMessage.value = "Gagal menghapus '${media.title}': ${result.message}"
+                }
+            }
+        }
+    }
+
+    private fun resolveNextMediaAfterDeletion(
+        deleted: MediaItemEntity,
+        playlist: List<MediaItemEntity>
+    ): MediaItemEntity? {
+        if (playlist.size <= 1) return null
+        val idx = playlist.indexOfFirst { it.id == deleted.id || it.fileUri == deleted.fileUri }
+        if (idx == -1) return null
+        return when {
+            idx < playlist.size - 1 -> playlist[idx + 1]
+            else -> null
+        }
+    }
+
+    private fun advanceOrCloseAfterPlayerDelete(deletedId: String, nextMedia: MediaItemEntity?) {
+        if (nextMedia != null && nextMedia.id != deletedId) {
+            playFromPlaylist(nextMedia)
+        } else {
+            closePlayer()
+        }
+    }
+
+    private fun removeIdsFromActivePlaylists(deletedIds: List<String>) {
+        if (deletedIds.isEmpty()) return
+        val idSet = deletedIds.toSet()
+        _externalFolderPlaylist.value = _externalFolderPlaylist.value.filterNot { it.id in idSet }
+        _vaultVideos.value = _vaultVideos.value.filterNot { it.id in idSet }
+    }
+
     fun deleteMultipleMedia(items: List<MediaItemEntity>) {
         if (items.isEmpty()) return
         viewModelScope.launch {
             val result = repository.deleteMediaItems(items, getApplication())
             when (result) {
                 is DeleteMediaResult.RequiresConsent -> {
+                    if (result.alreadyDeletedIds.isNotEmpty()) {
+                        removeIdsFromActivePlaylists(result.alreadyDeletedIds)
+                    }
                     pendingDeleteIds = result.targetIds
                     pendingDeleteItems = result.targetItems.ifEmpty { items }
+                    pendingDeleteAlreadyIds = result.alreadyDeletedIds
+                    pendingDeleteFromPlayer = false
+                    pendingDeleteNextMedia = null
                     _deletePendingIntent.emit(IntentSenderRequest.Builder(result.intentSender).build())
+                    if (result.failedItems.isNotEmpty()) {
+                        _deleteFailureReport.value = result.failedItems.map { (m, reason) -> m.title to reason }
+                    }
                 }
                 is DeleteMediaResult.Success -> {
                     VideoThumbnailHelper.clearCache()
-                    _scanMessage.value = if (items.size == 1) {
-                        "File '${items.first().title}' berhasil dihapus permanen dari memori HP"
+                    removeIdsFromActivePlaylists(result.deletedIds)
+                    val active = _activePlayingMedia.value
+                    if (active != null && active.id in result.deletedIds) {
+                        closePlayer()
+                    }
+                    if (result.failedItems.isNotEmpty()) {
+                        _deleteFailureReport.value = result.failedItems.map { (m, reason) -> m.title to reason }
+                        _scanMessage.value = "${result.deletedCount} video dihapus, ${result.failedItems.size} gagal dihapus."
                     } else {
-                        "${result.deletedCount} video berhasil dihapus permanen dari memori HP"
+                        _scanMessage.value = if (items.size == 1) {
+                            "File '${items.first().title}' berhasil dihapus permanen"
+                        } else {
+                            "${result.deletedCount} video berhasil dihapus permanen"
+                        }
                     }
                 }
                 is DeleteMediaResult.Error -> {
+                    if (result.failedItems.isNotEmpty()) {
+                        _deleteFailureReport.value = result.failedItems.map { (m, reason) -> m.title to reason }
+                    }
                     _scanMessage.value = result.message
                 }
             }
@@ -513,21 +810,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onDeletionConsentGranted() {
         viewModelScope.launch {
-            if (pendingDeleteItems.isNotEmpty()) {
-                val items = pendingDeleteItems
+            val fromPlayer = pendingDeleteFromPlayer
+            val nextMedia = pendingDeleteNextMedia
+            val items = pendingDeleteItems
+            val ids = pendingDeleteIds
+            pendingDeleteItems = emptyList()
+            pendingDeleteIds = emptyList()
+            pendingDeleteAlreadyIds = emptyList()
+            pendingDeleteFromPlayer = false
+            pendingDeleteNextMedia = null
+
+            if (items.isNotEmpty()) {
                 val count = items.size
-                pendingDeleteItems = emptyList()
-                pendingDeleteIds = emptyList()
                 repository.completeDeletionAfterConsent(items, getApplication())
                 VideoThumbnailHelper.clearCache()
-                _scanMessage.value = "$count video berhasil dihapus permanen dari memori HP"
-            } else if (pendingDeleteIds.isNotEmpty()) {
-                val ids = pendingDeleteIds
+                val deletedIds = items.map { it.id }
+                removeIdsFromActivePlaylists(deletedIds)
+                _scanMessage.value = "$count video berhasil dihapus permanen"
+                if (fromPlayer) {
+                    advanceOrCloseAfterPlayerDelete(deletedIds.first(), nextMedia)
+                }
+            } else if (ids.isNotEmpty()) {
                 val count = ids.size
-                pendingDeleteIds = emptyList()
                 repository.finalizeDeletion(ids, getApplication())
                 VideoThumbnailHelper.clearCache()
-                _scanMessage.value = "$count video berhasil dihapus permanen dari memori HP"
+                removeIdsFromActivePlaylists(ids)
+                _scanMessage.value = "$count video berhasil dihapus permanen"
+                if (fromPlayer) {
+                    advanceOrCloseAfterPlayerDelete(ids.first(), nextMedia)
+                }
             }
         }
     }
@@ -535,12 +846,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteHiddenVideo(item: MediaItemEntity) {
         viewModelScope.launch {
             val ok = HiddenVaultManager.deleteHiddenVideo(getApplication(), item)
-            _vaultVideos.value = _vaultVideos.value.filter { it.id != item.id }
-            VideoThumbnailHelper.clearCache()
-            _scanMessage.value = if (ok) {
-                "File '${item.title}' berhasil dihapus permanen dari HP"
+            if (ok) {
+                _vaultVideos.value = _vaultVideos.value.filter { it.id != item.id }
+                VideoThumbnailHelper.clearCache()
+                _scanMessage.value = "File '${item.title}' berhasil dihapus permanen"
             } else {
-                "File '${item.title}' telah dihapus dari daftar"
+                _scanMessage.value = "Gagal menghapus '${item.title}' dari folder"
             }
         }
     }

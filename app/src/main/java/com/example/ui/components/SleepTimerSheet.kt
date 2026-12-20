@@ -222,12 +222,16 @@ fun SleepTimerSheet(
                             OutlinedButton(
                                 onClick = {
                                     val newTarget = (state.targetTimestampMs.coerceAtLeast(System.currentTimeMillis())) + (5 * 60 * 1000L)
+                                    val remMin = ((newTarget - System.currentTimeMillis()) / 60000L).toInt().coerceAtLeast(1)
                                     onSetTimer(
                                         state.copy(
                                             option = SleepTimerOption.CUSTOM,
                                             isCustom = true,
-                                            customMinutes = ((newTarget - System.currentTimeMillis()) / 60000L).toInt().coerceIn(5, 180),
-                                            targetTimestampMs = newTarget
+                                            customMinutes = remMin.coerceIn(1, 180),
+                                            initialDurationMinutes = remMin,
+                                            targetTimestampMs = newTarget,
+                                            warningShownForTargetMs = 0L,
+                                            isWarningVisible = false
                                         )
                                     )
                                 },
@@ -248,12 +252,16 @@ fun SleepTimerSheet(
                             OutlinedButton(
                                 onClick = {
                                     val newTarget = (state.targetTimestampMs.coerceAtLeast(System.currentTimeMillis())) + (15 * 60 * 1000L)
+                                    val remMin = ((newTarget - System.currentTimeMillis()) / 60000L).toInt().coerceAtLeast(1)
                                     onSetTimer(
                                         state.copy(
                                             option = SleepTimerOption.CUSTOM,
                                             isCustom = true,
-                                            customMinutes = ((newTarget - System.currentTimeMillis()) / 60000L).toInt().coerceIn(5, 180),
-                                            targetTimestampMs = newTarget
+                                            customMinutes = remMin.coerceIn(1, 180),
+                                            initialDurationMinutes = remMin,
+                                            targetTimestampMs = newTarget,
+                                            warningShownForTargetMs = 0L,
+                                            isWarningVisible = false
                                         )
                                     )
                                 },
@@ -302,10 +310,14 @@ fun SleepTimerSheet(
 
             val options = listOf(
                 SleepTimerOption.OFF,
+                SleepTimerOption.MIN_5,
+                SleepTimerOption.MIN_10,
                 SleepTimerOption.MIN_15,
                 SleepTimerOption.MIN_30,
                 SleepTimerOption.MIN_45,
                 SleepTimerOption.MIN_60,
+                SleepTimerOption.MIN_90,
+                SleepTimerOption.MIN_120,
                 SleepTimerOption.END_OF_VIDEO
             )
 
@@ -332,6 +344,7 @@ fun SleepTimerSheet(
                                         SleepTimerState(
                                             option = SleepTimerOption.END_OF_VIDEO,
                                             isCustom = false,
+                                            initialDurationMinutes = 0,
                                             targetTimestampMs = 0L,
                                             fadeOutAudio = fadeOutAudio
                                         )
@@ -342,8 +355,11 @@ fun SleepTimerSheet(
                                         SleepTimerState(
                                             option = opt,
                                             isCustom = false,
+                                            initialDurationMinutes = opt.minutes,
                                             targetTimestampMs = System.currentTimeMillis() + durationMs,
-                                            fadeOutAudio = fadeOutAudio
+                                            fadeOutAudio = fadeOutAudio,
+                                            warningShownForTargetMs = 0L,
+                                            isWarningVisible = false
                                         )
                                     )
                                 }
@@ -396,12 +412,13 @@ fun SleepTimerSheet(
                     .clickable {
                         isCustomSelected = true
                     }
-                    .padding(14.dp),
+                    .padding(14.dp)
+                    .testTag("opt_timer_CUSTOM"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Kustom (${customMinutes} Menit)",
+                    text = "Atur Waktu Sendiri ($customMinutes Menit)",
                     color = if (isCustomSelected) CobaltSoft else DarkOnSurface,
                     fontWeight = if (isCustomSelected) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 15.sp
@@ -425,8 +442,8 @@ fun SleepTimerSheet(
                     Slider(
                         value = customMinutes.toFloat(),
                         onValueChange = { customMinutes = it.toInt() },
-                        valueRange = 5f..120f,
-                        steps = 22,
+                        valueRange = 1f..180f,
+                        steps = 0,
                         colors = SliderDefaults.colors(
                             thumbColor = CobaltBright,
                             activeTrackColor = CobaltBrand,
@@ -440,9 +457,9 @@ fun SleepTimerSheet(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("5m", color = DarkOnSurfaceVariant, fontSize = 11.sp)
-                        Text("${customMinutes} Menit", color = CobaltSoft, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text("120m", color = DarkOnSurfaceVariant, fontSize = 11.sp)
+                        Text("1m", color = DarkOnSurfaceVariant, fontSize = 11.sp)
+                        Text("$customMinutes Menit", color = CobaltSoft, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("180m", color = DarkOnSurfaceVariant, fontSize = 11.sp)
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -454,8 +471,11 @@ fun SleepTimerSheet(
                                     option = SleepTimerOption.CUSTOM,
                                     isCustom = true,
                                     customMinutes = customMinutes,
+                                    initialDurationMinutes = customMinutes,
                                     targetTimestampMs = System.currentTimeMillis() + durationMs,
-                                    fadeOutAudio = fadeOutAudio
+                                    fadeOutAudio = fadeOutAudio,
+                                    warningShownForTargetMs = 0L,
+                                    isWarningVisible = false
                                 )
                             )
                         },

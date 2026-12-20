@@ -29,10 +29,14 @@ enum class PlayerRepeatMode(val label: String) {
 
 enum class SleepTimerOption(val label: String, val minutes: Int) {
     OFF("Nonaktif", 0),
+    MIN_5("5 Menit", 5),
+    MIN_10("10 Menit", 10),
     MIN_15("15 Menit", 15),
     MIN_30("30 Menit", 30),
     MIN_45("45 Menit", 45),
     MIN_60("60 Menit", 60),
+    MIN_90("90 Menit", 90),
+    MIN_120("120 Menit", 120),
     CUSTOM("Kustom", -2),
     END_OF_VIDEO("Akhir Video Ini", -1)
 }
@@ -41,9 +45,30 @@ data class SleepTimerState(
     val option: SleepTimerOption = SleepTimerOption.OFF,
     val targetTimestampMs: Long = 0L,
     val customMinutes: Int = 15,
+    val initialDurationMinutes: Int = 0,
     val isCustom: Boolean = false,
-    val fadeOutAudio: Boolean = true
+    val fadeOutAudio: Boolean = true,
+    val warningShownForTargetMs: Long = 0L,
+    val isWarningVisible: Boolean = false
 )
+
+data class ScheduledStopState(
+    val enabled: Boolean = false,
+    val hour: Int = 23,
+    val minute: Int = 0,
+    val nextTriggerMs: Long = 0L,
+    val nextTriggerLabel: String = "Nonaktif",
+    val skippedDateKey: String? = null,
+    val snoozedUntilMs: Long = 0L,
+    val warningShownForTriggerMs: Long = 0L,
+    val isWarningVisible: Boolean = false
+)
+
+sealed class AutoStopReason {
+    data object SleepTimer : AutoStopReason()
+    data object EndOfVideo : AutoStopReason()
+    data object ScheduledStop : AutoStopReason()
+}
 
 data class PlayerGestureHudState(
     val gestureType: GestureType = GestureType.NONE,

@@ -65,6 +65,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -136,6 +137,8 @@ fun HomeScreen(
     onRenameMedia: (MediaItemEntity, String) -> Unit = { _, _ -> },
     onRemoveFromContinueWatching: (MediaItemEntity) -> Unit = {},
     onTriggerVault: () -> Unit = {},
+    deleteFailureReport: List<Pair<String, String>>? = null,
+    onDismissDeleteFailureReport: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var isMultiSelectMode by remember { mutableStateOf(false) }
@@ -145,6 +148,12 @@ fun HomeScreen(
     var itemToRename by remember { mutableStateOf<MediaItemEntity?>(null) }
     var renameInputText by remember { mutableStateOf("") }
     var itemToInspectDetail by remember { mutableStateOf<MediaItemEntity?>(null) }
+
+    // Keep bulk selection strictly scoped to the currently open folder/list
+    LaunchedEffect(selectedFolder) {
+        selectedMediaIds = emptySet()
+        isMultiSelectMode = false
+    }
 
     // Intercept back button when in multi-select mode or inside a folder
     BackHandler(enabled = isMultiSelectMode || selectedFolder != null) {
@@ -296,30 +305,43 @@ fun HomeScreen(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    TextButton(
-                        onClick = {
-                            val allIds = if (selectedFolder != null) {
-                                currentFolderItems.map { it.id }.toSet()
-                            } else {
-                                allFilteredItems.map { it.id }.toSet()
-                            }
-                            selectedMediaIds = if (selectedMediaIds.size == allIds.size) {
-                                emptySet()
-                            } else {
-                                allIds
-                            }
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.testTag("btn_select_all_toggle")
-                    ) {
-                        Text(
-                            text = if (selectedMediaIds.isNotEmpty()) "Batal Semua" else "Pilih Semua",
-                            color = BrightBlue,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    val scopedIds = if (selectedFolder != null) {
+                        currentFolderItems.map { it.id }.toSet()
+                    } else {
+                        allFilteredItems.map { it.id }.toSet()
+                    }
+                    val allSelected = scopedIds.isNotEmpty() && selectedMediaIds.containsAll(scopedIds)
+
+                    if (!allSelected) {
+                        TextButton(
+                            onClick = { selectedMediaIds = scopedIds },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.testTag("btn_select_all_toggle")
+                        ) {
+                            Text(
+                                text = "Pilih Semua",
+                                color = BrightBlue,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    if (selectedMediaIds.isNotEmpty()) {
+                        TextButton(
+                            onClick = { selectedMediaIds = emptySet() },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.testTag("btn_deselect_all")
+                        ) {
+                            Text(
+                                text = "Batal Semua",
+                                color = cs.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
 
                     IconButton(
@@ -330,7 +352,7 @@ fun HomeScreen(
                         },
                         enabled = selectedMediaIds.isNotEmpty(),
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(actionShape)
                             .background(
                                 if (selectedMediaIds.isNotEmpty()) CinemaDanger.copy(alpha = 0.14f) else cs.surfaceVariant
@@ -1209,48 +1231,131 @@ fun HomeScreen(
         )
     }
 
-    // Batch Delete Dialog
+    // Batch Delete Dialog (shows count + filenames before explicit confirmation)
     if (showBatchDeleteConfirm) {
-        val count = selectedMediaIds.size
+        val scopedSource = if (selectedFolder != null) currentFolderItems else allFilteredItems
+        val selectedTargets = scopedSource.filter { selectedMediaIds.contains(it.id) }
+        val count = selectedTargets.size
         AlertDialog(
             onDismissRequest = { showBatchDeleteConfirm = false },
             shape = RoundedCornerShape(18.dp),
             title = {
-                Text("Hapus $count Video dari HP?", fontWeight = FontWeight.Bold, color = cs.onSurface)
+                Text("Hapus $count video yang dipilih?", fontWeight = FontWeight.Bold, color = cs.onSurface)
             },
             text = {
-                Text(
-                    "Apakah Anda yakin ingin menghapus $count video yang dipilih secara permanen dari memori HP?",
-                    color = cs.onSurfaceVariant,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (selectedFolder != null) {
+                            "Folder induk '$selectedFolder' dan berkas non-video tidak akan dihapus. Berkas berikut akan dihapus permanen:"
+                        } else {
+                            "Hanya video yang dipilih yang akan dihapus permanen dari penyimpanan:"
+                        },
+                        color = cs.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(cs.surfaceVariant)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        selectedTargets.take(8).forEach { item ->
+                            Text(
+                                text = "• ${item.title}",
+                                color = cs.onSurface,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (selectedTargets.size > 8) {
+                            Text(
+                                text = "...dan ${selectedTargets.size - 8} video lainnya",
+                                color = cs.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val targets = mediaList.filter { selectedMediaIds.contains(it.id) }
                         selectedMediaIds = emptySet()
                         isMultiSelectMode = false
                         showBatchDeleteConfirm = false
-                        onDeleteMultipleMedia(targets)
+                        if (selectedTargets.isNotEmpty()) {
+                            onDeleteMultipleMedia(selectedTargets)
+                        }
                     },
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = CinemaDanger),
                     modifier = Modifier.testTag("btn_confirm_batch_delete")
                 ) {
-                    Text("Hapus Permanen ($count)", color = PureWhite, fontWeight = FontWeight.SemiBold)
+                    Text("Hapus Semua yang Dipilih", color = PureWhite, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(
                     onClick = { showBatchDeleteConfirm = false },
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("btn_cancel_batch_delete")
                 ) {
                     Text("Batal", color = cs.onSurfaceVariant)
                 }
             },
             containerColor = cs.surface
+        )
+    }
+
+    // Per-file partial/full delete failure report dialog
+    if (!deleteFailureReport.isNullOrEmpty()) {
+        AlertDialog(
+            onDismissRequest = onDismissDeleteFailureReport,
+            shape = RoundedCornerShape(18.dp),
+            containerColor = cs.surface,
+            title = {
+                Text(
+                    text = "Beberapa Video Gagal Dihapus",
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Berkas berikut tetap disimpan dalam daftar karena gagal dihapus:",
+                        color = cs.onSurfaceVariant,
+                        fontSize = 13.sp
+                    )
+                    deleteFailureReport.forEach { (name, reason) ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(cs.surfaceVariant)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(text = name, color = cs.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(text = reason, color = CinemaDanger, fontSize = 11.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = onDismissDeleteFailureReport,
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("btn_dismiss_delete_failures")
+                ) {
+                    Text("Mengerti", color = PureWhite, fontWeight = FontWeight.SemiBold)
+                }
+            }
         )
     }
 

@@ -44,11 +44,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
@@ -65,17 +67,20 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -126,9 +131,12 @@ import com.example.ui.components.AudioOnlyOverlay
 import com.example.ui.components.AudioSettingsSheet
 import com.example.ui.components.GestureHudOverlay
 import com.example.ui.components.SleepTimerSheet
+import com.example.ui.components.StopWarningOverlay
 import com.example.ui.components.SubtitleOverlay
 import com.example.ui.components.SubtitleSettingsSheet
 import com.example.ui.components.formatTime
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import com.example.ui.theme.CinemaDanger
 import com.example.ui.theme.CobaltBrand
 import com.example.ui.theme.CobaltBright
@@ -167,6 +175,18 @@ fun MoviLishPlayerView(
     initialRepeatMode: PlayerRepeatMode = PlayerRepeatMode.OFF,
     showExternalFolderAccessAction: Boolean = false,
     onRequestExternalFolderAccess: (() -> Unit)? = null,
+    screenSleepWhenPaused: Boolean = true,
+    sleepTimerState: SleepTimerState = SleepTimerState(),
+    sleepTimerRemainingSeconds: Long = 0L,
+    onSetSleepTimer: ((SleepTimerState) -> Unit)? = null,
+    onExtendSleepTimer: ((Int) -> Unit)? = null,
+    onCancelSleepTimer: (() -> Unit)? = null,
+    scheduledStopState: ScheduledStopState = ScheduledStopState(),
+    scheduledStopRemainingSeconds: Long = 0L,
+    onSnoozeScheduledStop: ((Int) -> Unit)? = null,
+    onSkipScheduledStopToday: (() -> Unit)? = null,
+    autoStopEvents: Flow<AutoStopReason> = emptyFlow(),
+    onDeleteCurrentVideo: ((MediaItemEntity, List<MediaItemEntity>) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -233,10 +253,23 @@ fun MoviLishPlayerView(
     var showControls by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var showSpeedMenu by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showDeleteCurrentDialog by remember { mutableStateOf(false) }
     var showSubtitleSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
-    var sleepTimerState by remember { mutableStateOf(SleepTimerState()) }
-    var sleepTimerRemainingSeconds by remember { mutableLongStateOf(0L) }
+    var localSleepTimerState by remember { mutableStateOf(sleepTimerState) }
+    var localSleepTimerRemainingSeconds by remember { mutableLongStateOf(sleepTimerRemainingSeconds) }
+
+    val effectiveSleepTimer = if (onSetSleepTimer != null) sleepTimerState else localSleepTimerState
+    val effectiveSleepRemaining = if (onSetSleepTimer != null) sleepTimerRemainingSeconds else localSleepTimerRemainingSeconds
+
+    fun updateSleepTimer(newState: SleepTimerState) {
+        if (onSetSleepTimer != null) {
+            onSetSleepTimer(newState)
+        } else {
+            localSleepTimerState = newState
+        }
+    }
 
     // Embedded MKV + External Subtitles
     var embeddedSubtitleTracks by remember { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
@@ -277,9 +310,10 @@ fun MoviLishPlayerView(
     // Latest callbacks for ExoPlayer Listener across state changes
     val latestFolderPlaylist by rememberUpdatedState(folderPlaylist)
     val latestRepeatMode by rememberUpdatedState(repeatMode)
-    val latestSleepTimer by rememberUpdatedState(sleepTimerState)
+    val latestSleepTimer by rememberUpdatedState(effectiveSleepTimer)
     val latestOnPlayMedia by rememberUpdatedState(onPlayMedia)
     val latestOnSavePosition by rememberUpdatedState(onSavePosition)
+    val latestOnBack by rememberUpdatedState(onBack)
     val latestAudioState by rememberUpdatedState(audioState)
     val latestExternalSubtitles by rememberUpdatedState(subtitleTracks)
 
@@ -424,24 +458,22 @@ fun MoviLishPlayerView(
 
                                 val currentSleep = latestSleepTimer
                                 if (currentSleep.option == SleepTimerOption.END_OF_VIDEO) {
-                                    sleepTimerState = SleepTimerState()
-                                    gestureHudState = PlayerGestureHudState(
-                                        gestureType = GestureType.SLEEP_TIMER,
-                                        message = "🌙 Waktu Tidur • Selesai di Akhir Video",
-                                        isVisible = true
-                                    )
+                                    updateSleepTimer(SleepTimerState())
+                                    stop()
+                                    clearVideoTextureView(textureViewRef)
+                                    activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                    latestOnBack()
                                     return
                                 }
 
                                 if (currentSleep.option != SleepTimerOption.OFF) {
                                     val remaining = (currentSleep.targetTimestampMs - System.currentTimeMillis()) / 1000
                                     if (remaining <= 0) {
-                                        sleepTimerState = SleepTimerState()
-                                        gestureHudState = PlayerGestureHudState(
-                                            gestureType = GestureType.SLEEP_TIMER,
-                                            message = "🌙 Waktu Tidur Tiba • Pemutaran Berakhir",
-                                            isVisible = true
-                                        )
+                                        updateSleepTimer(SleepTimerState())
+                                        stop()
+                                        clearVideoTextureView(textureViewRef)
+                                        activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                        latestOnBack()
                                         return
                                     }
                                 }
@@ -628,12 +660,44 @@ fun MoviLishPlayerView(
         onBack()
     }
 
-    // Keep screen on while player is active
-    DisposableEffect(Unit) {
-        val window = (context as? Activity)?.window
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    // Dynamic Screen Sleep control:
+    // Keep FLAG_KEEP_SCREEN_ON ONLY while video is actively playing (or when Screen Sleep When Paused is OFF).
+    // When paused with screenSleepWhenPaused=true, normal Android screen timeout works automatically.
+    DisposableEffect(isPlaying, screenSleepWhenPaused, activity) {
+        val window = activity?.window ?: (context as? Activity)?.window
+        val shouldKeepScreenOn = isPlaying || !screenSleepWhenPaused
+        if (shouldKeepScreenOn) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    // Stop playback completely, save position, release wake flag, restore faded audio, and close player
+    fun performAutoStopAndClose() {
+        val player = exoPlayer
+        val pos = player?.currentPosition?.coerceAtLeast(0L) ?: currentPositionMs.coerceAtLeast(0L)
+        val dur = player?.duration?.takeIf { it != C.TIME_UNSET && it > 0L } ?: totalDurationMs.coerceAtLeast(1L)
+        latestOnSavePosition(pos, dur, pos >= dur - 5000L)
+        player?.playWhenReady = false
+        player?.pause()
+        player?.stop()
+        isPlaying = false
+        if (effectiveSleepTimer.fadeOutAudio && savedVolumeBeforeMute > 0) {
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, savedVolumeBeforeMute, 0)
+        }
+        val window = activity?.window ?: (context as? Activity)?.window
+        window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        latestOnBack()
+    }
+
+    // React to Sleep Timer / Daily Scheduled Stop automatic stop events
+    LaunchedEffect(autoStopEvents) {
+        autoStopEvents.collect {
+            performAutoStopAndClose()
         }
     }
 
@@ -780,39 +844,26 @@ fun MoviLishPlayerView(
         }
     }
 
-    // Sleep Timer countdown & auto-pause engine
-    LaunchedEffect(sleepTimerState, isPlaying) {
-        while (sleepTimerState.option != SleepTimerOption.OFF && isPlaying) {
-            if (sleepTimerState.option == SleepTimerOption.END_OF_VIDEO) {
-                if (currentPositionMs >= totalDurationMs - 1500L && totalDurationMs > 0) {
-                    exoPlayer?.pause()
-                    isPlaying = false
-                    sleepTimerState = SleepTimerState()
-                    gestureHudState = PlayerGestureHudState(
-                        gestureType = GestureType.SLEEP_TIMER,
-                        message = "🌙 Waktu Tidur • Video Selesai",
-                        isVisible = true
-                    )
+    // Sleep Timer audio fade-out & local fallback ticker (when no shared ViewModel timer is bound)
+    LaunchedEffect(effectiveSleepTimer, isPlaying, onSetSleepTimer) {
+        while (effectiveSleepTimer.option != SleepTimerOption.OFF) {
+            if (effectiveSleepTimer.option == SleepTimerOption.END_OF_VIDEO) {
+                if (isPlaying && currentPositionMs >= totalDurationMs - 1500L && totalDurationMs > 0) {
+                    updateSleepTimer(SleepTimerState())
+                    performAutoStopAndClose()
                     break
                 }
             } else {
-                val remaining = (sleepTimerState.targetTimestampMs - System.currentTimeMillis()) / 1000
-                sleepTimerRemainingSeconds = remaining.coerceAtLeast(0)
-                if (remaining <= 0) {
-                    exoPlayer?.pause()
-                    isPlaying = false
-                    val wasFaded = sleepTimerState.fadeOutAudio
-                    sleepTimerState = SleepTimerState()
-                    gestureHudState = PlayerGestureHudState(
-                        gestureType = GestureType.SLEEP_TIMER,
-                        message = "🌙 Waktu Tidur Tiba • Pemutaran Dijeda",
-                        isVisible = true
-                    )
-                    if (wasFaded && savedVolumeBeforeMute > 0) {
-                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, savedVolumeBeforeMute, 0)
+                val remaining = (effectiveSleepTimer.targetTimestampMs - System.currentTimeMillis()) / 1000L
+                if (onSetSleepTimer == null) {
+                    localSleepTimerRemainingSeconds = remaining.coerceAtLeast(0L)
+                    if (remaining <= 0L) {
+                        updateSleepTimer(SleepTimerState())
+                        performAutoStopAndClose()
+                        break
                     }
-                    break
-                } else if (sleepTimerState.fadeOutAudio && remaining in 1..60) {
+                }
+                if (effectiveSleepTimer.fadeOutAudio && isPlaying && remaining in 1..60 && savedVolumeBeforeMute > 0) {
                     val factor = remaining.toFloat() / 60f
                     val targetVol = (savedVolumeBeforeMute * factor).toInt().coerceAtLeast(0)
                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
@@ -1485,7 +1536,7 @@ fun MoviLishPlayerView(
                                 .size(42.dp)
                                 .clip(ctrlBtnShape)
                                 .background(
-                                    if (sleepTimerState.option != SleepTimerOption.OFF) CobaltBrand.copy(alpha = 0.85f)
+                                    if (effectiveSleepTimer.option != SleepTimerOption.OFF) CobaltBrand.copy(alpha = 0.85f)
                                     else DarkSurface.copy(alpha = 0.72f)
                                 )
                                 .testTag("btn_sleep_timer")
@@ -1601,6 +1652,93 @@ fun MoviLishPlayerView(
                                         }
                                     )
                                 }
+                            }
+                        }
+                    }
+
+                    // Pinned 3-dot overflow menu on top-right edge for secondary actions & Delete Video
+                    Box {
+                        IconButton(
+                            onClick = { showOverflowMenu = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(ctrlBtnShape)
+                                .background(DarkSurface.copy(alpha = 0.78f))
+                                .border(1.dp, Color(0x22FFFFFF), ctrlBtnShape)
+                                .testTag("btn_player_overflow_menu")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Menu Lainnya",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false },
+                            modifier = Modifier.background(DarkSurface)
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Timer Tidur", color = Color.White) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Bedtime, contentDescription = null, tint = CobaltBright)
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showSleepTimerSheet = true
+                                },
+                                modifier = Modifier.testTag("menu_player_sleep_timer")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Rasio Layar: ${aspectRatioMode.label}", color = Color.White) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.AspectRatio, contentDescription = null, tint = Color.White)
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    aspectRatioMode = when (aspectRatioMode) {
+                                        AspectRatioMode.FILL_CROP -> AspectRatioMode.FIT
+                                        AspectRatioMode.FIT -> AspectRatioMode.RATIO_16_9
+                                        AspectRatioMode.RATIO_16_9 -> AspectRatioMode.RATIO_4_3
+                                        AspectRatioMode.RATIO_4_3 -> AspectRatioMode.FILL_CROP
+                                    }
+                                    textureViewRef?.let { tv ->
+                                        tv.post { applyVideoTransform(tv, videoWidth, videoHeight, aspectRatioMode) }
+                                    }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Kunci Layar", color = Color.White) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = Color.White)
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    isLocked = true
+                                    showControls = false
+                                }
+                            )
+                            if (onDeleteCurrentVideo != null) {
+                                HorizontalDivider(color = DarkOutline)
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Hapus Video",
+                                            color = CinemaDanger,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Delete, contentDescription = null, tint = CinemaDanger)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showDeleteCurrentDialog = true
+                                    },
+                                    modifier = Modifier.testTag("menu_player_delete_video")
+                                )
                             }
                         }
                     }
@@ -1949,7 +2087,7 @@ fun MoviLishPlayerView(
                                 }
                             }
 
-                            if (sleepTimerState.option != SleepTimerOption.OFF) {
+                            if (effectiveSleepTimer.option != SleepTimerOption.OFF) {
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
@@ -1968,11 +2106,11 @@ fun MoviLishPlayerView(
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = if (sleepTimerState.option == SleepTimerOption.END_OF_VIDEO) {
+                                            text = if (effectiveSleepTimer.option == SleepTimerOption.END_OF_VIDEO) {
                                                 "TIDUR: SELESAI"
                                             } else {
-                                                val mins = (sleepTimerRemainingSeconds / 60).coerceAtLeast(0)
-                                                val secs = (sleepTimerRemainingSeconds % 60).coerceAtLeast(0)
+                                                val mins = (effectiveSleepRemaining / 60).coerceAtLeast(0)
+                                                val secs = (effectiveSleepRemaining % 60).coerceAtLeast(0)
                                                 "TIDUR: ${mins}m ${secs}s"
                                             },
                                             color = Color.White,
@@ -2057,12 +2195,84 @@ fun MoviLishPlayerView(
             )
         }
 
+        // Sleep Timer 5-minute Warning Overlay (non-repeating per deadline)
+        AnimatedVisibility(
+            visible = effectiveSleepTimer.isWarningVisible && !isInPipMode,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 64.dp)
+        ) {
+            val warnMessage = if (effectiveSleepTimer.initialDurationMinutes in 1..5 && effectiveSleepRemaining <= 60L) {
+                "Movie Lish akan berhenti dalam 1 menit."
+            } else {
+                "Movie Lish akan berhenti dalam 5 menit."
+            }
+            StopWarningOverlay(
+                isScheduledStop = false,
+                message = warnMessage,
+                remainingSeconds = effectiveSleepRemaining,
+                onAddMinutes = { mins ->
+                    if (onExtendSleepTimer != null) {
+                        onExtendSleepTimer(mins)
+                    } else {
+                        val base = maxOf(effectiveSleepTimer.targetTimestampMs, System.currentTimeMillis())
+                        val newTarget = base + mins * 60_000L
+                        val totalMins = ((newTarget - System.currentTimeMillis()) / 60_000L).toInt().coerceAtLeast(1)
+                        updateSleepTimer(
+                            effectiveSleepTimer.copy(
+                                option = SleepTimerOption.CUSTOM,
+                                isCustom = true,
+                                customMinutes = totalMins.coerceIn(1, 180),
+                                initialDurationMinutes = totalMins,
+                                targetTimestampMs = newTarget,
+                                warningShownForTargetMs = 0L,
+                                isWarningVisible = false
+                            )
+                        )
+                    }
+                },
+                onCancelOrSkip = {
+                    if (onCancelSleepTimer != null) {
+                        onCancelSleepTimer()
+                    } else {
+                        updateSleepTimer(SleepTimerState(option = SleepTimerOption.OFF))
+                    }
+                }
+            )
+        }
+
+        // Daily Scheduled Stop 5-minute Warning Overlay (shown independently if no sleep warning visible)
+        AnimatedVisibility(
+            visible = scheduledStopState.isWarningVisible && !effectiveSleepTimer.isWarningVisible && !isInPipMode,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 64.dp)
+        ) {
+            StopWarningOverlay(
+                isScheduledStop = true,
+                message = "Movie Lish akan berhenti sesuai jadwal dalam 5 menit.",
+                remainingSeconds = scheduledStopRemainingSeconds,
+                onAddMinutes = { mins ->
+                    onSnoozeScheduledStop?.invoke(mins)
+                },
+                onCancelOrSkip = {
+                    onSkipScheduledStopToday?.invoke()
+                }
+            )
+        }
+
         // Sleep Timer Bottom Sheet
         if (showSleepTimerSheet && !isInPipMode) {
             SleepTimerSheet(
-                state = sleepTimerState,
+                state = effectiveSleepTimer,
                 onSetTimer = { newState ->
-                    sleepTimerState = newState
+                    updateSleepTimer(newState)
                     showSleepTimerSheet = false
                     if (newState.option != SleepTimerOption.OFF) {
                         val msg = if (newState.option == SleepTimerOption.END_OF_VIDEO) {
@@ -2085,6 +2295,55 @@ fun MoviLishPlayerView(
                     }
                 },
                 onDismiss = { showSleepTimerSheet = false }
+            )
+        }
+
+        // Mandatory Confirmation Dialog for Deleting Current Video from Player
+        if (showDeleteCurrentDialog && !isInPipMode) {
+            AlertDialog(
+                onDismissRequest = { showDeleteCurrentDialog = false },
+                shape = RoundedCornerShape(18.dp),
+                containerColor = DarkSurface,
+                title = {
+                    Text(
+                        text = "Hapus video ini?",
+                        color = DarkOnSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Text(
+                        text = "Berkas '${media.title}' akan dihapus permanen dari penyimpanan dan daftar putar.",
+                        color = DarkOnSurfaceVariant,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showDeleteCurrentDialog = false
+                            exoPlayer?.playWhenReady = false
+                            exoPlayer?.pause()
+                            isPlaying = false
+                            onDeleteCurrentVideo?.invoke(media, folderPlaylist)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = CinemaDanger),
+                        modifier = Modifier.testTag("btn_confirm_player_delete")
+                    ) {
+                        Text("Hapus", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showDeleteCurrentDialog = false },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("btn_cancel_player_delete")
+                    ) {
+                        Text("Batal", color = DarkOnSurfaceVariant)
+                    }
+                }
             )
         }
     }
