@@ -350,6 +350,9 @@ object SmartMediaScanner {
         var displayName: String? = null
         var sizeBytes = 0L
 
+        var effectiveUri = uri
+        var effectiveScheme = scheme
+
         if (scheme == ContentResolver.SCHEME_CONTENT) {
             try {
                 context.contentResolver.query(
@@ -373,17 +376,52 @@ object SmartMediaScanner {
             } catch (_: Exception) {}
         } else if (scheme == ContentResolver.SCHEME_FILE && uri.path != null) {
             val file = java.io.File(uri.path!!)
-            if (!file.exists()) {
-                return ExternalVideoResolveResult.UnsupportedOrError(
-                    "Berkas video tidak ditemukan di penyimpanan perangkat."
-                )
-            }
             displayName = file.name
-            sizeBytes = file.length()
+            val readable = ExternalFolderPlaylistResolver.isFileActuallyReadable(file)
+            if (readable) {
+                sizeBytes = file.length()
+            } else {
+                // On Android 11+ Scoped Storage, dot-prefixed folders can block direct file:// access.
+                // Try remapping seamlessly to an already-granted SAF folder tree if available.
+                val safReplacement = ExternalFolderPlaylistResolver.resolveReadableFileFromSavedTrees(
+                    context = context,
+                    fileUri = uri,
+                    displayName = file.name,
+                    sizeBytes = if (file.exists()) file.length() else 0L
+                )
+                if (safReplacement != null) {
+                    effectiveUri = safReplacement
+                    effectiveScheme = ContentResolver.SCHEME_CONTENT
+                    try {
+                        context.contentResolver.query(
+                            safReplacement,
+                            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                            null,
+                            null,
+                            null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                                if (nameIndex != -1) displayName = cursor.getString(nameIndex) ?: displayName
+                                if (sizeIndex != -1 && !cursor.isNull(sizeIndex)) sizeBytes = cursor.getLong(sizeIndex)
+                            }
+                        }
+                    } catch (_: Exception) {}
+                } else if (file.exists()) {
+                    return ExternalVideoResolveResult.UnsupportedOrError(
+                        "Izin membaca berkas di folder tersembunyi ditolak oleh sistem Android. Buka melalui izin akses folder di aplikasi."
+                    )
+                } else {
+                    return ExternalVideoResolveResult.UnsupportedOrError(
+                        "Berkas video tidak ditemukan atau akses ke folder tersembunyi dibatasi sistem Android."
+                    )
+                }
+            }
         }
 
         val resolvedName = displayName?.takeIf { it.isNotBlank() }
-            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: effectiveUri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
             ?: "Video Eksternal"
 
         val extFromName = resolvedName.substringAfterLast('.', "").lowercase()
@@ -400,10 +438,10 @@ object SmartMediaScanner {
         }
 
         // Verify the ContentResolver stream can actually be opened before playback
-        if (scheme == ContentResolver.SCHEME_CONTENT) {
+        if (effectiveScheme == ContentResolver.SCHEME_CONTENT) {
             val canOpen = try {
-                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true }
-                    ?: (context.contentResolver.openInputStream(uri)?.use { true } ?: false)
+                context.contentResolver.openAssetFileDescriptor(effectiveUri, "r")?.use { true }
+                    ?: (context.contentResolver.openInputStream(effectiveUri)?.use { true } ?: false)
             } catch (_: SecurityException) {
                 return ExternalVideoResolveResult.UnsupportedOrError(
                     "Izin membaca berkas video eksternal tidak tersedia."
@@ -420,7 +458,7 @@ object SmartMediaScanner {
 
         val media = buildMediaItemFromUriMetadata(
             context = context,
-            uri = uri,
+            uri = effectiveUri,
             displayName = resolvedName,
             sizeBytes = sizeBytes,
             mimeType = mimeType,

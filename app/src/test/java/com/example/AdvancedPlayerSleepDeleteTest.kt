@@ -479,4 +479,107 @@ class AdvancedPlayerSleepDeleteTest {
         composeTestRule.waitForIdle()
         assertEquals(listOf("fa_1", "fa_2"), confirmedDeletes.map { it.id })
     }
+
+    @Test
+    fun a3_extractsHiddenDotFolderHintsFromFileManagerContentUrisAndRejectsTraversal() {
+        val miExplorerUri = Uri.parse(
+            "content://com.mi.android.globalFileexplorer.myprovider/external_files/.folder/Episode%202.mkv"
+        )
+        assertEquals(
+            ".folder/Episode 2.mkv",
+            ExternalFolderPlaylistResolver.extractRelativeFilePath(context, miExplorerUri)
+        )
+        assertEquals(
+            ".folder",
+            ExternalFolderPlaylistResolver.extractRelativeParentFolderHint(context, miExplorerUri)
+        )
+
+        val rootProviderUri = Uri.parse(
+            "content://pl.solidexplorer2.files/root/storage/emulated/0/Movies/.hidden/Clip.mp4"
+        )
+        assertEquals(
+            "Movies/.hidden/Clip.mp4",
+            ExternalFolderPlaylistResolver.extractRelativeFilePath(context, rootProviderUri)
+        )
+        assertEquals(
+            "Movies/.hidden",
+            ExternalFolderPlaylistResolver.extractRelativeParentFolderHint(context, rootProviderUri)
+        )
+
+        val docUri = Uri.parse(
+            "content://com.android.externalstorage.documents/document/primary%3A.folder%2FEp1.mp4"
+        )
+        assertEquals(
+            ".folder",
+            ExternalFolderPlaylistResolver.extractRelativeParentFolderHint(context, docUri)
+        )
+
+        val traversalUri = Uri.parse(
+            "content://com.example.explorer/external_files/../secret/Ep1.mp4"
+        )
+        assertNull(ExternalFolderPlaylistResolver.extractRelativeFilePath(context, traversalUri))
+    }
+
+    @Test
+    fun a4_opaqueContentUriUsesDisplayNameAndPromptsFolderPermissionForHiddenFolder() {
+        val opaqueUri = Uri.parse(
+            "content://com.mi.android.globalFileexplorer.myprovider/external_files/.folder/Episode%202.mkv"
+        )
+        val opened = MediaItemEntity(
+            id = "ext_opaque",
+            title = "Episode 2",
+            mediaType = MediaType.MOVIE,
+            fileUri = opaqueUri.toString(),
+            format = "MKV",
+            durationMs = 0L,
+            mediaSource = MediaSource.LOCAL,
+            isOfflineAvailable = true,
+            folderName = "File Manager",
+            folderPath = null
+        )
+
+        val result = ExternalFolderPlaylistResolver.resolvePlaylist(
+            context = context,
+            openedUri = opaqueUri,
+            openedMedia = opened,
+            openedDisplayName = "Episode 2.mkv",
+            openedSizeBytes = 1024L
+        )
+
+        assertTrue(result.needsFolderPermission)
+        assertEquals(".folder", result.folderDisplayName)
+        assertNotNull(result.initialFolderUriHint)
+        assertTrue(
+            Uri.decode(result.initialFolderUriHint.toString()).contains("primary:.folder")
+        )
+    }
+
+    @Test
+    fun a5_opaqueContentUriActiveItemMatchesByDisplayNameInPhysicalHiddenFolder() {
+        val hiddenDir = File(tempRoot, ".folder").apply { mkdirs() }
+        val ep1 = File(hiddenDir, "Episode 1.mkv").apply { writeBytes(ByteArray(32) { 1 }) }
+        val ep2 = File(hiddenDir, "Episode 2.mkv").apply { writeBytes(ByteArray(32) { 2 }) }
+        val ep10 = File(hiddenDir, "Episode 10.mkv").apply { writeBytes(ByteArray(32) { 3 }) }
+
+        // Open Episode 2 via a file:// URI and verify activeIndex points strictly between Ep 1 and Ep 10
+        val opened = makeMedia("ext_ep2", "Episode 2", ep2, folderPath = null)
+        val result = ExternalFolderPlaylistResolver.resolvePlaylist(
+            context = context,
+            openedUri = Uri.fromFile(ep2),
+            openedMedia = opened,
+            openedDisplayName = ep2.name,
+            openedSizeBytes = ep2.length()
+        )
+
+        assertFalse(result.needsFolderPermission)
+        assertEquals(3, result.playlist.size)
+        assertEquals(1, result.activeIndex)
+        assertEquals("ext_ep2", result.playlist[1].id)
+        assertEquals(
+            listOf("Episode 1.mkv", "Episode 2.mkv", "Episode 10.mkv"),
+            result.playlist.map { File(Uri.parse(it.fileUri).path!!).name }
+        )
+        assertTrue(ep1.exists() && ep10.exists())
+    }
 }
+

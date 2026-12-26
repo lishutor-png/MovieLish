@@ -109,6 +109,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val externalFolderInitialUri = _externalFolderInitialUri.asStateFlow()
 
     private var lastExternalUri: String? = null
+    private var lastOriginalExternalUri: String? = null
     private var lastExternalDispatchMs: Long = 0L
     private var lastExternalDisplayName: String = ""
     private var lastExternalSizeBytes: Long = 0L
@@ -508,6 +509,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return true
         }
         lastExternalUri = uriStr
+        lastOriginalExternalUri = uriStr
         lastExternalDispatchMs = now
 
         val app = getApplication<Application>()
@@ -529,18 +531,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     lastExternalDisplayName = result.displayName
                     lastExternalSizeBytes = result.sizeBytes
 
+                    val resolvedUri = try {
+                        Uri.parse(result.media.fileUri)
+                    } catch (_: Exception) {
+                        uri
+                    }
                     val folderResult = withContext(Dispatchers.IO) {
                         ExternalFolderPlaylistResolver.resolvePlaylist(
                             context = app,
-                            openedUri = uri,
+                            openedUri = resolvedUri,
                             openedMedia = result.media,
                             openedDisplayName = result.displayName,
                             openedSizeBytes = result.sizeBytes,
                             cachedLibraryMedia = allMedia.value
                         )
                     }
+                    val activeItem = folderResult.playlist.getOrNull(folderResult.activeIndex) ?: result.media
+                    lastExternalUri = activeItem.fileUri
                     val localSubTracks = withContext(Dispatchers.IO) {
-                        findLocalFolderSubtitles(result.media)
+                        findLocalFolderSubtitles(activeItem)
                     }
 
                     _isPrivateSession.value = false
@@ -551,7 +560,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _initialResumePositionMs.value = 0L
                     _activeSubtitleTracks.value = localSubTracks
                     _subtitleConfig.value = _subtitleConfig.value.copy(isCustomForVideo = false)
-                    _activePlayingMedia.value = result.media
+                    _activePlayingMedia.value = activeItem
                 }
                 is SmartMediaScanner.ExternalVideoResolveResult.UnsupportedOrError -> {
                     _scanMessage.value = result.message
@@ -564,6 +573,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun grantExternalFolderAccess(treeUri: Uri) {
         val activeMedia = _activePlayingMedia.value ?: return
         val app = getApplication<Application>()
+        val originalOpenedUri = lastOriginalExternalUri?.let {
+            try {
+                Uri.parse(it)
+            } catch (_: Exception) {
+                null
+            }
+        }
         viewModelScope.launch {
             val playlistResult = withContext(Dispatchers.IO) {
                 ExternalFolderPlaylistResolver.savePersistedFolderTree(app, treeUri)
@@ -572,15 +588,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     treeUri = treeUri,
                     openedMedia = activeMedia,
                     openedDisplayName = lastExternalDisplayName,
-                    openedSizeBytes = lastExternalSizeBytes
+                    openedSizeBytes = lastExternalSizeBytes,
+                    openedUri = originalOpenedUri
                 )
             }
+            val updatedActive = playlistResult.playlist.getOrNull(playlistResult.activeIndex)
             _externalFolderPlaylist.value = playlistResult.playlist
-            _externalFolderAccessNeeded.value = false
-            _scanMessage.value = if (playlistResult.playlist.size > 1) {
-                "Playlist folder siap: ${playlistResult.playlist.size} video ditemukan"
-            } else {
-                "Izin folder tersimpan (1 video ditemukan di folder ini)"
+            _externalFolderAccessNeeded.value = playlistResult.needsFolderPermission
+            if (updatedActive != null && updatedActive.fileUri != activeMedia.fileUri) {
+                lastExternalUri = updatedActive.fileUri
+                _activePlayingMedia.value = updatedActive
+            }
+            _scanMessage.value = when {
+                playlistResult.playlist.size > 1 ->
+                    "Playlist folder siap: ${playlistResult.playlist.size} video ditemukan"
+                playlistResult.matchedInGrantedTree ->
+                    "Izin folder tersimpan (1 video ditemukan di folder ini)"
+                else ->
+                    "Video tidak ditemukan di folder yang dipilih. Pilih folder tempat video berada."
             }
         }
     }
@@ -911,6 +936,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _externalFolderPlaylist.value = emptyList()
         _externalFolderAccessNeeded.value = false
         _externalFolderInitialUri.value = null
+        lastOriginalExternalUri = null
         _isInPipMode.value = false
     }
 

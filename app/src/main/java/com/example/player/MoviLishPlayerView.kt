@@ -312,6 +312,7 @@ fun MoviLishPlayerView(
     val latestRepeatMode by rememberUpdatedState(repeatMode)
     val latestSleepTimer by rememberUpdatedState(effectiveSleepTimer)
     val latestOnPlayMedia by rememberUpdatedState(onPlayMedia)
+    val latestNeedsFolderAccess by rememberUpdatedState(showExternalFolderAccessAction)
     val latestOnSavePosition by rememberUpdatedState(onSavePosition)
     val latestOnBack by rememberUpdatedState(onBack)
     val latestAudioState by rememberUpdatedState(audioState)
@@ -511,6 +512,13 @@ fun MoviLishPlayerView(
                                         isVisible = true
                                     )
                                     playCallback(targetNext)
+                                } else if (latestNeedsFolderAccess) {
+                                    showControls = true
+                                    gestureHudState = PlayerGestureHudState(
+                                        gestureType = GestureType.REPEAT_MODE,
+                                        message = "Ketuk AKSES FOLDER untuk lanjut video berikutnya",
+                                        isVisible = true
+                                    )
                                 } else {
                                     gestureHudState = PlayerGestureHudState(
                                         gestureType = GestureType.REPEAT_MODE,
@@ -1166,9 +1174,39 @@ fun MoviLishPlayerView(
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(16.dp))
+                    if (showExternalFolderAccessAction && onRequestExternalFolderAccess != null) {
+                        Button(
+                            onClick = onRequestExternalFolderAccess,
+                            colors = ButtonDefaults.buttonColors(containerColor = CobaltBrand),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("btn_error_grant_folder")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CreateNewFolder,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Izinkan Akses Folder",
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
                     Button(
                         onClick = onBack,
-                        colors = ButtonDefaults.buttonColors(containerColor = CobaltBrand),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (showExternalFolderAccessAction && onRequestExternalFolderAccess != null) {
+                                DarkOutline
+                            } else {
+                                CobaltBrand
+                            }
+                        ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .height(48.dp)

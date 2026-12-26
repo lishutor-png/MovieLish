@@ -12,6 +12,7 @@ import com.example.data.local.entity.MediaItemEntity
 import com.example.data.model.MediaSource
 import com.example.util.NaturalOrderComparator
 import java.io.File
+import java.io.FileInputStream
 import java.util.Locale
 
 data class ExternalFolderPlaylistResult(
@@ -19,13 +20,39 @@ data class ExternalFolderPlaylistResult(
     val activeIndex: Int,
     val needsFolderPermission: Boolean,
     val initialFolderUriHint: Uri? = null,
-    val folderDisplayName: String? = null
+    val folderDisplayName: String? = null,
+    val matchedInGrantedTree: Boolean = false
 )
 
 object ExternalFolderPlaylistResolver {
 
     private const val PREF_EXTERNAL_TREES = "movilish_external_folder_trees"
     private const val KEY_SAVED_TREE_URIS = "saved_tree_uris"
+    private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+
+    private val EXTRA_VIDEO_EXTENSIONS = setOf(
+        "vob", "ogv", "divx", "rmvb", "asf"
+    )
+
+    private val ALL_SUPPORTED_VIDEO_EXTENSIONS: Set<String> by lazy {
+        SmartMediaScanner.SUPPORTED_VIDEO_EXTENSIONS + EXTRA_VIDEO_EXTENSIONS
+    }
+
+    private val COMMON_FILE_PROVIDER_ROOT_PREFIXES = listOf(
+        "external_files/",
+        "external_storage/",
+        "external_path/",
+        "external/",
+        "ext_files/",
+        "files/",
+        "raw/",
+        "root/"
+    )
+
+    private val SKIPPED_SCAN_SUBPATHS = setOf(
+        "android/data",
+        "android/obb"
+    )
 
     fun savePersistedFolderTree(context: Context, treeUri: Uri) {
         try {
@@ -68,20 +95,153 @@ object ExternalFolderPlaylistResolver {
         }
     }
 
+    fun isFileActuallyReadable(file: File): Boolean {
+        if (!file.exists() || !file.isFile) return false
+        return try {
+            FileInputStream(file).use { true }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Resolves an unreadable file:// URI (e.g. a dot-prefixed hidden folder under Android 11+ Scoped Storage)
+     * to a playable SAF DocumentFile URI if any persisted SAF tree already grants access to that file.
+     */
+    fun resolveReadableFileFromSavedTrees(
+        context: Context,
+        fileUri: Uri,
+        displayName: String = "",
+        sizeBytes: Long = 0L
+    ): Uri? {
+        val targetName = displayName.ifBlank { extractFileName(fileUri.toString()) }
+        val relPath = extractRelativeFilePath(context, fileUri)
+        val savedTrees = getSavedFolderTrees(context)
+        for (treeUri in savedTrees) {
+            val docTree = try {
+                DocumentFile.fromTreeUri(context, treeUri)
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            if (!docTree.exists()) continue
+
+            // Fast exact match by relative path inside the granted tree
+            if (!relPath.isNullOrBlank()) {
+                val exactDoc = findDocumentByRelativePath(context, treeUri, docTree, relPath)
+                if (exactDoc != null && exactDoc.isFile && exactDoc.canRead()) {
+                    return exactDoc.uri
+                }
+            }
+
+            // Fallback match by folder hint + filename
+            val matchedFolder = findMatchingFolderInTree(
+                context = context,
+                treeUri = treeUri,
+                rootDoc = docTree,
+                openedUri = fileUri,
+                openedDisplayName = targetName,
+                openedSizeBytes = sizeBytes
+            ) ?: continue
+            val matchedFile = try {
+                matchedFolder.listFiles().firstOrNull { doc ->
+                    doc.isFile &&
+                        doc.name.equals(targetName, ignoreCase = true) &&
+                        (sizeBytes <= 0L || doc.length() <= 0L || doc.length() == sizeBytes)
+                }
+            } catch (_: Exception) {
+                null
+            }
+            if (matchedFile != null && matchedFile.canRead()) {
+                return matchedFile.uri
+            }
+        }
+        return null
+    }
+
     fun buildPlaylistFromSafTree(
         context: Context,
         treeUri: Uri,
         openedMedia: MediaItemEntity,
         openedDisplayName: String,
-        openedSizeBytes: Long
+        openedSizeBytes: Long,
+        openedUri: Uri? = null
     ): ExternalFolderPlaylistResult {
-        val siblings = scanDocumentTreeFolder(context, treeUri, openedMedia, openedDisplayName, openedSizeBytes)
+        val effectiveOpenedUri = openedUri ?: try {
+            Uri.parse(openedMedia.fileUri)
+        } catch (_: Exception) {
+            null
+        }
+        val rootDoc = try {
+            DocumentFile.fromTreeUri(context, treeUri)
+        } catch (_: Exception) {
+            null
+        }
+
+        if (rootDoc != null && rootDoc.exists()) {
+            val matchedFolder = if (effectiveOpenedUri != null) {
+                findMatchingFolderInTree(
+                    context = context,
+                    treeUri = treeUri,
+                    rootDoc = rootDoc,
+                    openedUri = effectiveOpenedUri,
+                    openedDisplayName = openedDisplayName,
+                    openedSizeBytes = openedSizeBytes
+                )
+            } else null
+
+            val targetFolder = matchedFolder ?: rootDoc
+            val scan = scanDocumentFolder(
+                folderDoc = targetFolder,
+                openedMedia = openedMedia,
+                openedDisplayName = openedDisplayName,
+                openedSizeBytes = openedSizeBytes
+            )
+            val foundActiveInTree = matchedFolder != null || scan.matchedActive
+            val activeItem = scan.matchedActiveItem ?: openedMedia
+            return finalizePlaylist(
+                candidates = scan.items,
+                openedMedia = activeItem,
+                openedDisplayName = openedDisplayName,
+                openedSizeBytes = openedSizeBytes,
+                needsFolderPermission = !foundActiveInTree && scan.items.size <= 1,
+                initialFolderUriHint = treeUri,
+                folderDisplayName = targetFolder.name ?: openedMedia.folderName,
+                matchedInGrantedTree = foundActiveInTree
+            )
+        }
+
+        // Physical fallback only when tree URI maps to a truly readable directory
+        val physicalDir = resolvePhysicalDirFromUri(treeUri)
+        if (physicalDir != null && physicalDir.canRead()) {
+            val matchedPhysicalDir = findPhysicalParentDirRecursively(
+                rootDir = physicalDir,
+                targetName = openedDisplayName,
+                maxDepth = 5
+            ) ?: physicalDir
+            val physScan = scanPhysicalDirectory(matchedPhysicalDir, openedMedia, openedDisplayName)
+            if (physScan.items.isNotEmpty() && !physScan.hasUnreadableSiblings) {
+                return finalizePlaylist(
+                    candidates = physScan.items,
+                    openedMedia = openedMedia,
+                    openedDisplayName = openedDisplayName,
+                    openedSizeBytes = openedSizeBytes,
+                    needsFolderPermission = false,
+                    initialFolderUriHint = treeUri,
+                    folderDisplayName = matchedPhysicalDir.name,
+                    matchedInGrantedTree = true
+                )
+            }
+        }
+
         return finalizePlaylist(
-            candidates = siblings,
+            candidates = listOf(openedMedia),
             openedMedia = openedMedia,
-            needsFolderPermission = false,
+            openedDisplayName = openedDisplayName,
+            openedSizeBytes = openedSizeBytes,
+            needsFolderPermission = true,
             initialFolderUriHint = treeUri,
-            folderDisplayName = DocumentFile.fromTreeUri(context, treeUri)?.name ?: openedMedia.folderName
+            folderDisplayName = openedMedia.folderName,
+            matchedInGrantedTree = false
         )
     }
 
@@ -94,33 +254,20 @@ object ExternalFolderPlaylistResolver {
         cachedLibraryMedia: List<MediaItemEntity> = emptyList()
     ): ExternalFolderPlaylistResult {
         val scheme = openedUri.scheme?.lowercase(Locale.ROOT)
-        val folderHintUri = buildInitialFolderUriHint(openedUri)
-
-        // 1. Direct file:// parent directory listing (works for File Manager file:// & hidden dot-prefixed folders)
-        if (scheme == ContentResolver.SCHEME_FILE && !openedUri.path.isNullOrBlank()) {
-            val file = File(openedUri.path!!)
-            val parentDir = file.parentFile
-            if (parentDir != null && parentDir.exists() && parentDir.isDirectory && parentDir.canRead()) {
-                val enrichedOpened = if (openedMedia.folderPath.isNullOrBlank()) {
-                    openedMedia.copy(
-                        folderName = parentDir.name,
-                        folderPath = parentDir.absolutePath
-                    )
-                } else openedMedia
-                val items = scanPhysicalDirectory(parentDir, enrichedOpened)
-                if (items.isNotEmpty()) {
-                    return finalizePlaylist(
-                        candidates = items,
-                        openedMedia = enrichedOpened,
-                        needsFolderPermission = false,
-                        initialFolderUriHint = folderHintUri,
-                        folderDisplayName = parentDir.name
-                    )
-                }
-            }
+        val folderHintUri = buildInitialFolderUriHint(context, openedUri)
+        val extractedParentHint = extractRelativeParentFolderHint(context, openedUri)
+        val baseOpenedMedia = if (
+            !extractedParentHint.isNullOrBlank() &&
+            (openedMedia.folderName.isNullOrBlank() || openedMedia.folderName == "File Manager")
+        ) {
+            openedMedia.copy(folderName = extractedParentHint.substringAfterLast('/'))
+        } else {
+            openedMedia
         }
+        var sawUnreadablePhysicalSiblings = false
 
-        // 2. Check already-persisted SAF folder trees (Internal Storage or SD Card granted via ACTION_OPEN_DOCUMENT_TREE)
+        // 1. Check already-persisted SAF folder trees FIRST when dealing with content:// URIs
+        //    (or dot-prefixed hidden folders), because SAF URIs remain playable under Android 11+ Scoped Storage.
         val savedTrees = getSavedFolderTrees(context)
         for (treeUri in savedTrees) {
             val docTree = try {
@@ -138,38 +285,110 @@ object ExternalFolderPlaylistResolver {
                     openedSizeBytes = openedSizeBytes
                 )
                 if (matchedFolder != null) {
-                    val treeSiblings = scanDocumentFolder(
+                    val scan = scanDocumentFolder(
                         folderDoc = matchedFolder,
-                        openedMedia = openedMedia,
+                        openedMedia = baseOpenedMedia,
                         openedDisplayName = openedDisplayName,
                         openedSizeBytes = openedSizeBytes
                     )
-                    if (treeSiblings.size > 1) {
+                    if (scan.items.size > 1) {
+                        val activeItem = scan.matchedActiveItem ?: baseOpenedMedia
                         return finalizePlaylist(
-                            candidates = treeSiblings,
-                            openedMedia = openedMedia,
+                            candidates = scan.items,
+                            openedMedia = activeItem,
+                            openedDisplayName = openedDisplayName,
+                            openedSizeBytes = openedSizeBytes,
                             needsFolderPermission = false,
                             initialFolderUriHint = treeUri,
-                            folderDisplayName = matchedFolder.name
+                            folderDisplayName = matchedFolder.name,
+                            matchedInGrantedTree = true
                         )
                     }
                 }
             }
+        }
 
-            // Physical fallback if tree points to a readable directory (including dot-prefixed hidden folders)
+        // 2. Direct file:// parent directory listing (works for File Manager file:// & readable hidden folders)
+        if (scheme == ContentResolver.SCHEME_FILE && !openedUri.path.isNullOrBlank()) {
+            val file = File(openedUri.path!!)
+            val parentDir = file.parentFile
+            if (parentDir != null && parentDir.exists() && parentDir.isDirectory && parentDir.canRead()) {
+                val enrichedOpened = if (baseOpenedMedia.folderPath.isNullOrBlank()) {
+                    baseOpenedMedia.copy(
+                        folderName = parentDir.name,
+                        folderPath = parentDir.absolutePath
+                    )
+                } else baseOpenedMedia
+                val physScan = scanPhysicalDirectory(parentDir, enrichedOpened, openedDisplayName)
+                if (physScan.hasUnreadableSiblings) {
+                    sawUnreadablePhysicalSiblings = true
+                } else if (physScan.items.isNotEmpty()) {
+                    return finalizePlaylist(
+                        candidates = physScan.items,
+                        openedMedia = enrichedOpened,
+                        openedDisplayName = openedDisplayName,
+                        openedSizeBytes = openedSizeBytes,
+                        needsFolderPermission = false,
+                        initialFolderUriHint = folderHintUri,
+                        folderDisplayName = parentDir.name
+                    )
+                }
+            }
+        }
+
+        // 3. Physical directory resolution from externalstorage.documents, FileProvider content:// paths, or MediaStore DATA
+        //    Works for dot-prefixed hidden folders (e.g., .folder, .film.series, .video_collection) when actually readable.
+        val directPhysicalFile = resolvePhysicalFileFromDocumentUri(context, openedUri)
+            ?: resolvePhysicalFileFromContentProviderUri(openedUri)
+            ?: resolvePhysicalFileFromMediaStoreData(context, openedUri)
+        if (directPhysicalFile != null) {
+            val parentDir = directPhysicalFile.parentFile
+            if (parentDir != null && parentDir.exists() && parentDir.isDirectory && parentDir.canRead()) {
+                val enrichedOpened = if (baseOpenedMedia.folderPath.isNullOrBlank()) {
+                    baseOpenedMedia.copy(
+                        folderName = parentDir.name,
+                        folderPath = parentDir.absolutePath
+                    )
+                } else baseOpenedMedia
+                val physScan = scanPhysicalDirectory(parentDir, enrichedOpened, openedDisplayName)
+                if (physScan.hasUnreadableSiblings) {
+                    sawUnreadablePhysicalSiblings = true
+                } else if (physScan.items.size > 1 || (physScan.items.isNotEmpty() && !sawUnreadablePhysicalSiblings)) {
+                    return finalizePlaylist(
+                        candidates = physScan.items,
+                        openedMedia = enrichedOpened,
+                        openedDisplayName = openedDisplayName,
+                        openedSizeBytes = openedSizeBytes,
+                        needsFolderPermission = false,
+                        initialFolderUriHint = folderHintUri,
+                        folderDisplayName = parentDir.name
+                    )
+                }
+            }
+        }
+
+        // 4. Physical fallback inside persisted tree URIs (only when files are genuinely readable via FileInputStream)
+        for (treeUri in savedTrees) {
             val physicalDir = resolvePhysicalDirFromUri(treeUri)
             if (physicalDir != null && physicalDir.canRead()) {
                 val matchedPhysicalDir = findPhysicalParentDirRecursively(
                     rootDir = physicalDir,
                     targetName = openedDisplayName,
-                    maxDepth = 4
+                    maxDepth = 5
                 )
                 if (matchedPhysicalDir != null && matchedPhysicalDir.canRead()) {
-                    val items = scanPhysicalDirectory(matchedPhysicalDir, openedMedia)
-                    if (items.size > 1) {
+                    val physScan = scanPhysicalDirectory(matchedPhysicalDir, baseOpenedMedia, openedDisplayName)
+                    if (physScan.hasUnreadableSiblings) {
+                        sawUnreadablePhysicalSiblings = true
+                    } else if (physScan.items.size > 1) {
                         return finalizePlaylist(
-                            candidates = items,
-                            openedMedia = openedMedia,
+                            candidates = physScan.items,
+                            openedMedia = baseOpenedMedia.copy(
+                                folderName = matchedPhysicalDir.name,
+                                folderPath = matchedPhysicalDir.absolutePath
+                            ),
+                            openedDisplayName = openedDisplayName,
+                            openedSizeBytes = openedSizeBytes,
                             needsFolderPermission = false,
                             initialFolderUriHint = treeUri,
                             folderDisplayName = matchedPhysicalDir.name
@@ -179,45 +398,22 @@ object ExternalFolderPlaylistResolver {
             }
         }
 
-        // 3. Physical directory resolution directly from externalstorage.documents or content:// DATA path
-        // Works seamlessly for dot-prefixed hidden folders (e.g., .folder, .film.series, .video_collection)
-        val directPhysicalFile = resolvePhysicalFileFromDocumentUri(context, openedUri)
-            ?: resolvePhysicalFileFromMediaStoreData(context, openedUri)
-        if (directPhysicalFile != null) {
-            val parentDir = directPhysicalFile.parentFile
-            if (parentDir != null && parentDir.exists() && parentDir.isDirectory && parentDir.canRead()) {
-                val enrichedOpened = if (openedMedia.folderPath.isNullOrBlank()) {
-                    openedMedia.copy(
-                        folderName = parentDir.name,
-                        folderPath = parentDir.absolutePath
-                    )
-                } else openedMedia
-                val items = scanPhysicalDirectory(parentDir, enrichedOpened)
-                if (items.isNotEmpty()) {
-                    return finalizePlaylist(
-                        candidates = items,
-                        openedMedia = enrichedOpened,
-                        needsFolderPermission = false,
-                        initialFolderUriHint = folderHintUri,
-                        folderDisplayName = parentDir.name
-                    )
-                }
-            }
-        }
-
-        // 4. MediaStore bucket query (works for MediaStore content:// URIs & File Managers indexing storage via MediaStore)
-        if (scheme == ContentResolver.SCHEME_CONTENT) {
+        // 5. MediaStore bucket query (works for MediaStore content:// URIs & non-hidden indexed folders)
+        if (scheme == ContentResolver.SCHEME_CONTENT && !isDotHiddenHint(extractedParentHint)) {
             val mediaStoreSiblings = queryMediaStoreFolderSiblings(
                 context = context,
                 openedUri = openedUri,
-                openedMedia = openedMedia,
+                openedMedia = baseOpenedMedia,
                 openedDisplayName = openedDisplayName,
-                openedSizeBytes = openedSizeBytes
+                openedSizeBytes = openedSizeBytes,
+                expectedFolderName = extractedParentHint?.substringAfterLast('/')
             )
             if (mediaStoreSiblings.size > 1) {
                 return finalizePlaylist(
                     candidates = mediaStoreSiblings,
-                    openedMedia = openedMedia,
+                    openedMedia = baseOpenedMedia,
+                    openedDisplayName = openedDisplayName,
+                    openedSizeBytes = openedSizeBytes,
                     needsFolderPermission = false,
                     initialFolderUriHint = folderHintUri,
                     folderDisplayName = mediaStoreSiblings.firstOrNull()?.folderName
@@ -225,12 +421,14 @@ object ExternalFolderPlaylistResolver {
             }
         }
 
-        // 5. Fallback lookup against already-scanned in-memory library items
+        // 6. Fallback lookup against already-scanned in-memory library items
         val matchingCached = cachedLibraryMedia.find {
             it.fileUri == openedUri.toString() ||
-                (!openedDisplayName.isBlank() && it.fileUri.endsWith("/$openedDisplayName", ignoreCase = true))
+                (!openedDisplayName.isBlank() &&
+                    openedSizeBytes > 0L &&
+                    it.fileUri.endsWith("/$openedDisplayName", ignoreCase = true))
         }
-        if (matchingCached != null) {
+        if (matchingCached != null && !isDotHiddenHint(extractedParentHint)) {
             val cachedSiblings = if (!matchingCached.folderPath.isNullOrBlank()) {
                 cachedLibraryMedia.filter { it.folderPath == matchingCached.folderPath }
             } else {
@@ -239,7 +437,9 @@ object ExternalFolderPlaylistResolver {
             if (cachedSiblings.size > 1) {
                 return finalizePlaylist(
                     candidates = cachedSiblings,
-                    openedMedia = openedMedia,
+                    openedMedia = baseOpenedMedia,
+                    openedDisplayName = openedDisplayName,
+                    openedSizeBytes = openedSizeBytes,
                     needsFolderPermission = false,
                     initialFolderUriHint = folderHintUri,
                     folderDisplayName = matchingCached.folderName
@@ -247,35 +447,54 @@ object ExternalFolderPlaylistResolver {
             }
         }
 
-        // Single URI permission only — keep active playback running and allow optional SAF folder permission grant
+        // Single URI permission only (or Scoped Storage blocked direct reading of hidden folder siblings):
+        // Keep active playback running and prompt user to grant SAF folder access once.
+        val needsPerm = scheme == ContentResolver.SCHEME_CONTENT ||
+            sawUnreadablePhysicalSiblings ||
+            isDotHiddenHint(extractedParentHint)
         return finalizePlaylist(
-            candidates = listOf(openedMedia),
-            openedMedia = openedMedia,
-            needsFolderPermission = scheme == ContentResolver.SCHEME_CONTENT,
+            candidates = listOf(baseOpenedMedia),
+            openedMedia = baseOpenedMedia,
+            openedDisplayName = openedDisplayName,
+            openedSizeBytes = openedSizeBytes,
+            needsFolderPermission = needsPerm,
             initialFolderUriHint = folderHintUri,
-            folderDisplayName = openedMedia.folderName
+            folderDisplayName = extractedParentHint?.substringAfterLast('/') ?: baseOpenedMedia.folderName
         )
+    }
+
+    private fun isDotHiddenHint(pathOrName: String?): Boolean {
+        if (pathOrName.isNullOrBlank()) return false
+        return pathOrName.replace('\\', '/')
+            .split('/')
+            .any { it.startsWith(".") && it != "." && it != ".." }
     }
 
     private fun finalizePlaylist(
         candidates: List<MediaItemEntity>,
         openedMedia: MediaItemEntity,
+        openedDisplayName: String,
+        openedSizeBytes: Long,
         needsFolderPermission: Boolean,
         initialFolderUriHint: Uri?,
-        folderDisplayName: String?
+        folderDisplayName: String?,
+        matchedInGrantedTree: Boolean = false
     ): ExternalFolderPlaylistResult {
-        val openedFileName = extractFileName(openedMedia.fileUri)
+        val openedLogicalName = openedDisplayName.ifBlank { extractFileName(openedMedia.fileUri) }
         val deduped = mutableListOf<MediaItemEntity>()
         val seenKeys = mutableSetOf<String>()
         var insertedActive = false
 
         for (item in candidates) {
-            val itemFileName = extractFileName(item.fileUri)
+            val itemLogicalName = itemDisplayNameForSorting(item, openedMedia, openedLogicalName)
             val isSameActive = item.id == openedMedia.id ||
                 item.fileUri == openedMedia.fileUri ||
-                (openedFileName.isNotBlank() &&
-                    itemFileName.equals(openedFileName, ignoreCase = true) &&
-                    (openedMedia.fileSizeFormatted == "0 MB" || item.fileSizeFormatted == openedMedia.fileSizeFormatted))
+                (openedLogicalName.isNotBlank() &&
+                    itemLogicalName.equals(openedLogicalName, ignoreCase = true) &&
+                    (openedSizeBytes <= 0L ||
+                        openedMedia.fileSizeFormatted == "0 MB" ||
+                        item.fileSizeFormatted == "0 MB" ||
+                        item.fileSizeFormatted == openedMedia.fileSizeFormatted))
 
             val chosen = if (isSameActive) {
                 insertedActive = true
@@ -294,8 +513,8 @@ object ExternalFolderPlaylistResolver {
         }
 
         val sorted = deduped.sortedWith { a, b ->
-            val keyA = extractFileName(a.fileUri).ifBlank { a.title }
-            val keyB = extractFileName(b.fileUri).ifBlank { b.title }
+            val keyA = itemDisplayNameForSorting(a, openedMedia, openedLogicalName)
+            val keyB = itemDisplayNameForSorting(b, openedMedia, openedLogicalName)
             NaturalOrderComparator.compare(keyA, keyB)
         }
         val activeIdx = sorted.indexOfFirst {
@@ -307,31 +526,69 @@ object ExternalFolderPlaylistResolver {
             activeIndex = activeIdx,
             needsFolderPermission = needsFolderPermission && sorted.size <= 1,
             initialFolderUriHint = initialFolderUriHint,
-            folderDisplayName = folderDisplayName
+            folderDisplayName = folderDisplayName,
+            matchedInGrantedTree = matchedInGrantedTree
         )
     }
 
+    private fun itemDisplayNameForSorting(
+        item: MediaItemEntity,
+        openedMedia: MediaItemEntity,
+        openedLogicalName: String
+    ): String {
+        if ((item.id == openedMedia.id || item.fileUri == openedMedia.fileUri) && openedLogicalName.isNotBlank()) {
+            return openedLogicalName
+        }
+        val fromUri = extractFileName(item.fileUri)
+        val hasExtension = fromUri.contains('.') && !fromUri.startsWith("content:")
+        return if (hasExtension) fromUri else item.title.ifBlank { fromUri }
+    }
+
+    private data class PhysicalScanResult(
+        val items: List<MediaItemEntity>,
+        val hasUnreadableSiblings: Boolean
+    )
+
     private fun scanPhysicalDirectory(
         dir: File,
-        openedMedia: MediaItemEntity
-    ): List<MediaItemEntity> {
-        val files = dir.listFiles() ?: return emptyList()
+        openedMedia: MediaItemEntity,
+        openedDisplayName: String
+    ): PhysicalScanResult {
+        val files = try {
+            dir.listFiles()
+        } catch (_: Exception) {
+            null
+        } ?: return PhysicalScanResult(emptyList(), false)
+
         val results = mutableListOf<MediaItemEntity>()
+        var hasUnreadableSiblings = false
         val openedPath = try {
             val u = Uri.parse(openedMedia.fileUri)
-            if (u.scheme == "file" && u.path != null) File(u.path!!).canonicalPath else null
+            if (u.scheme == ContentResolver.SCHEME_FILE && u.path != null) File(u.path!!).canonicalPath else null
         } catch (_: Exception) {
             null
         }
 
         for (child in files) {
-            if (!child.isFile || child.length() <= 0L) continue
+            if (!child.isFile) continue
             val ext = child.extension.lowercase(Locale.ROOT)
-            if (ext !in SmartMediaScanner.SUPPORTED_VIDEO_EXTENSIONS) continue
+            if (ext !in ALL_SUPPORTED_VIDEO_EXTENSIONS) continue
 
             val canonical = try { child.canonicalPath } catch (_: Exception) { child.absolutePath }
-            if (openedPath != null && canonical == openedPath) {
+            val isActiveMatch = (openedPath != null && canonical == openedPath) ||
+                (openedDisplayName.isNotBlank() && child.name.equals(openedDisplayName, ignoreCase = true))
+
+            if (isActiveMatch) {
                 results.add(openedMedia)
+                continue
+            }
+
+            if (child.length() <= 0L) continue
+
+            // Under Android 11+ Scoped Storage, dot-prefixed folders can list filenames without granting read access.
+            // Never insert unplayable file:// URIs into the playlist; signal that SAF folder permission is needed.
+            if (!isFileActuallyReadable(child)) {
+                hasUnreadableSiblings = true
                 continue
             }
 
@@ -358,51 +615,63 @@ object ExternalFolderPlaylistResolver {
                 )
             )
         }
-        return results
+        return PhysicalScanResult(results, hasUnreadableSiblings)
     }
 
-    private fun scanDocumentTreeFolder(
-        context: Context,
-        treeUri: Uri,
-        openedMedia: MediaItemEntity,
-        openedDisplayName: String,
-        openedSizeBytes: Long
-    ): List<MediaItemEntity> {
-        val rootDoc = try {
-            DocumentFile.fromTreeUri(context, treeUri)
-        } catch (_: Exception) {
-            null
-        } ?: return emptyList()
-        return scanDocumentFolder(rootDoc, openedMedia, openedDisplayName, openedSizeBytes)
-    }
+    private data class DocumentScanResult(
+        val items: List<MediaItemEntity>,
+        val matchedActive: Boolean,
+        val matchedActiveItem: MediaItemEntity?
+    )
 
     private fun scanDocumentFolder(
         folderDoc: DocumentFile,
         openedMedia: MediaItemEntity,
         openedDisplayName: String,
         openedSizeBytes: Long
-    ): List<MediaItemEntity> {
+    ): DocumentScanResult {
         val children = try {
             folderDoc.listFiles()
         } catch (_: Exception) {
-            return emptyList()
+            return DocumentScanResult(emptyList(), false, null)
         }
         val items = mutableListOf<MediaItemEntity>()
-        val folderTitle = folderDoc.name ?: "Folder"
+        val folderTitle = folderDoc.name ?: openedMedia.folderName ?: "Folder"
         val openedUriStr = openedMedia.fileUri
+        val openedIsUnreadableFile = openedMedia.fileUri.startsWith("file://") && try {
+            val p = Uri.parse(openedMedia.fileUri).path
+            p != null && !isFileActuallyReadable(File(p))
+        } catch (_: Exception) {
+            true
+        }
+        var matchedActive = false
+        var matchedActiveItem: MediaItemEntity? = null
 
         for (doc in children) {
             if (!doc.isFile) continue
             val name = doc.name ?: continue
             val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
             val mimeOk = doc.type?.startsWith("video/") == true || doc.type == "application/x-matroska"
-            if (!mimeOk && ext !in SmartMediaScanner.SUPPORTED_VIDEO_EXTENSIONS) continue
+            if (!mimeOk && ext !in ALL_SUPPORTED_VIDEO_EXTENSIONS) continue
 
             val isSameActive = doc.uri.toString() == openedUriStr ||
-                (name.equals(openedDisplayName, ignoreCase = true) &&
-                    (openedSizeBytes <= 0L || doc.length() == openedSizeBytes))
+                (openedDisplayName.isNotBlank() &&
+                    name.equals(openedDisplayName, ignoreCase = true) &&
+                    (openedSizeBytes <= 0L || doc.length() <= 0L || doc.length() == openedSizeBytes))
             if (isSameActive) {
-                items.add(openedMedia)
+                matchedActive = true
+                // Prefer the playable SAF DocumentFile URI if the incoming URI was an unreadable file:// path
+                val replacement = if (openedIsUnreadableFile) {
+                    openedMedia.copy(
+                        id = "ext_saf_${doc.uri.toString().hashCode()}",
+                        fileUri = doc.uri.toString(),
+                        folderName = folderTitle
+                    )
+                } else {
+                    openedMedia.copy(folderName = folderTitle)
+                }
+                matchedActiveItem = replacement
+                items.add(replacement)
                 continue
             }
 
@@ -429,7 +698,61 @@ object ExternalFolderPlaylistResolver {
                 )
             )
         }
-        return items
+        return DocumentScanResult(items, matchedActive, matchedActiveItem)
+    }
+
+    private fun findDocumentByRelativePath(
+        context: Context,
+        treeUri: Uri,
+        rootDoc: DocumentFile,
+        relativeFilePath: String
+    ): DocumentFile? {
+        val cleanRel = relativeFilePath.replace('\\', '/').trim('/')
+        if (cleanRel.isBlank()) return null
+
+        // O(1) direct externalstorage document lookup when treeUri is from DocumentsContract
+        try {
+            if (treeUri.authority == EXTERNAL_STORAGE_AUTHORITY) {
+                val treeId = DocumentsContract.getTreeDocumentId(treeUri)
+                val colon = treeId.indexOf(':')
+                if (colon != -1) {
+                    val treeVol = treeId.substring(0, colon)
+                    val treeRel = treeId.substring(colon + 1).trim('/')
+                    if (treeRel.isEmpty() || cleanRel == treeRel || cleanRel.startsWith("$treeRel/")) {
+                        val docId = "$treeVol:$cleanRel"
+                        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                        val doc = DocumentFile.fromSingleUri(context, docUri)
+                        if (doc != null && doc.exists()) return doc
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+
+        // Segment traversal relative to tree root
+        try {
+            val treeRel = if (treeUri.authority == EXTERNAL_STORAGE_AUTHORITY) {
+                DocumentsContract.getTreeDocumentId(treeUri).substringAfter(':', "").trim('/')
+            } else {
+                ""
+            }
+            val relativeFromTree = when {
+                treeRel.isEmpty() -> cleanRel
+                cleanRel.startsWith("$treeRel/") -> cleanRel.removePrefix("$treeRel/")
+                else -> return null
+            }
+            var cursorDoc: DocumentFile? = rootDoc
+            for (segment in relativeFromTree.split('/')) {
+                if (segment.isBlank()) continue
+                cursorDoc = cursorDoc?.findFile(segment)
+                    ?: cursorDoc?.listFiles()?.firstOrNull {
+                        it.name.equals(segment, ignoreCase = false)
+                    }
+                if (cursorDoc == null) break
+            }
+            return cursorDoc
+        } catch (_: Exception) {
+            return null
+        }
     }
 
     private fun findMatchingFolderInTree(
@@ -448,63 +771,89 @@ object ExternalFolderPlaylistResolver {
         }
         val foundInRoot = rootFiles.any { doc ->
             doc.isFile && (doc.uri == openedUri ||
-                (doc.name.equals(openedDisplayName, ignoreCase = true) &&
-                    (openedSizeBytes <= 0L || doc.length() == openedSizeBytes)))
+                (openedDisplayName.isNotBlank() &&
+                    doc.name.equals(openedDisplayName, ignoreCase = true) &&
+                    (openedSizeBytes <= 0L || doc.length() <= 0L || doc.length() == openedSizeBytes)))
         }
         if (foundInRoot) return rootDoc
 
-        // If externalstorage document URI specifies subfolder path inside a broader persisted tree
-        // Handles dot-prefixed segments like ".folder.film.series.video_collection"
-        try {
-            if (DocumentsContract.isDocumentUri(context, openedUri) &&
-                openedUri.authority == "com.android.externalstorage.documents"
-            ) {
-                val docId = DocumentsContract.getDocumentId(openedUri)
+        // Fast path: match relative parent folder extracted from externalstorage.documents, file://, or FileProvider URI
+        val parentRelPath = extractRelativeParentFolderHint(context, openedUri)
+        if (!parentRelPath.isNullOrBlank() && treeUri.authority == EXTERNAL_STORAGE_AUTHORITY) {
+            try {
                 val treeId = DocumentsContract.getTreeDocumentId(treeUri)
-                val docColon = docId.indexOf(':')
-                val treeColon = treeId.indexOf(':')
-                if (docColon != -1 && treeColon != -1) {
-                    val docVol = docId.substring(0, docColon)
-                    val treeVol = treeId.substring(0, treeColon)
-                    val docRel = docId.substring(docColon + 1).trim('/')
-                    val treeRel = treeId.substring(treeColon + 1).trim('/')
-                    if (docVol.equals(treeVol, ignoreCase = true) &&
-                        (treeRel.isEmpty() || docRel == treeRel || docRel.startsWith("$treeRel/"))
-                    ) {
-                        val parentRel = if (docRel.contains('/')) docRel.substringBeforeLast('/') else ""
-                        val relativeFromTree = if (treeRel.isEmpty()) {
-                            parentRel
-                        } else {
-                            parentRel.removePrefix(treeRel).trim('/')
-                        }
-                        var cursorDoc: DocumentFile? = rootDoc
-                        if (relativeFromTree.isNotBlank()) {
-                            for (segment in relativeFromTree.split('/')) {
-                                if (segment.isBlank()) continue
-                                cursorDoc = cursorDoc?.findFile(segment)
-                                    ?: cursorDoc?.listFiles()?.firstOrNull {
-                                        it.isDirectory && it.name.equals(segment, ignoreCase = false)
-                                    }
-                                if (cursorDoc == null) break
+                val colon = treeId.indexOf(':')
+                if (colon != -1) {
+                    val treeVol = treeId.substring(0, colon)
+                    val treeRel = treeId.substring(colon + 1).trim('/')
+                    if (treeRel.isEmpty() || parentRelPath == treeRel || parentRelPath.startsWith("$treeRel/")) {
+                        // O(1) DocumentsContract lookup first (works reliably for dot-prefixed hidden folders!)
+                        val directFolderUri = DocumentsContract.buildDocumentUriUsingTree(
+                            treeUri,
+                            "$treeVol:$parentRelPath"
+                        )
+                        val directDoc = DocumentFile.fromTreeUri(context, treeUri)?.let {
+                            try {
+                                val single = DocumentFile.fromSingleUri(context, directFolderUri)
+                                if (single != null && single.exists() && single.isDirectory) {
+                                    // Convert to traversable tree DocumentFile backed by the exact subfolder
+                                    traverseTreeSegments(rootDoc, parentRelPath, treeRel) ?: single
+                                } else null
+                            } catch (_: Exception) {
+                                null
                             }
                         }
-                        if (cursorDoc != null && cursorDoc.isDirectory) {
-                            return cursorDoc
+                        if (directDoc != null && directDoc.isDirectory) {
+                            return directDoc
+                        }
+
+                        val traversed = traverseTreeSegments(rootDoc, parentRelPath, treeRel)
+                        if (traversed != null && traversed.isDirectory) {
+                            return traversed
                         }
                     }
                 }
-            }
-        } catch (_: Exception) {}
+            } catch (_: Exception) {}
+        }
 
-        // Bounded DFS fallback inside persisted tree (strictly returns the single containing directory)
+        // Bounded DFS fallback inside persisted tree (includes dot-prefixed hidden folders, skips Android/data & obb)
         return findDocumentFolderRecursively(
             dirDoc = rootDoc,
             openedUri = openedUri,
             openedDisplayName = openedDisplayName,
             openedSizeBytes = openedSizeBytes,
+            currentRelPath = "",
             depth = 0,
-            maxDepth = 4
+            maxDepth = 5
         )
+    }
+
+    private fun traverseTreeSegments(
+        rootDoc: DocumentFile,
+        parentRelPath: String,
+        treeRel: String
+    ): DocumentFile? {
+        val relativeFromTree = if (treeRel.isEmpty()) {
+            parentRelPath
+        } else {
+            parentRelPath.removePrefix(treeRel).trim('/')
+        }
+        var cursorDoc: DocumentFile? = rootDoc
+        if (relativeFromTree.isNotBlank()) {
+            for (segment in relativeFromTree.split('/')) {
+                if (segment.isBlank()) continue
+                cursorDoc = cursorDoc?.findFile(segment)
+                    ?: try {
+                        cursorDoc?.listFiles()?.firstOrNull {
+                            it.isDirectory && it.name.equals(segment, ignoreCase = false)
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+                if (cursorDoc == null) break
+            }
+        }
+        return cursorDoc
     }
 
     private fun findDocumentFolderRecursively(
@@ -512,6 +861,7 @@ object ExternalFolderPlaylistResolver {
         openedUri: Uri,
         openedDisplayName: String,
         openedSizeBytes: Long,
+        currentRelPath: String,
         depth: Int,
         maxDepth: Int
     ): DocumentFile? {
@@ -533,11 +883,15 @@ object ExternalFolderPlaylistResolver {
         if (depth < maxDepth) {
             for (child in children) {
                 if (child.isDirectory) {
+                    val name = child.name ?: continue
+                    val nextRel = if (currentRelPath.isEmpty()) name else "$currentRelPath/$name"
+                    if (nextRel.lowercase(Locale.ROOT) in SKIPPED_SCAN_SUBPATHS) continue
                     val found = findDocumentFolderRecursively(
                         dirDoc = child,
                         openedUri = openedUri,
                         openedDisplayName = openedDisplayName,
                         openedSizeBytes = openedSizeBytes,
+                        currentRelPath = nextRel,
                         depth = depth + 1,
                         maxDepth = maxDepth
                     )
@@ -555,7 +909,11 @@ object ExternalFolderPlaylistResolver {
         depth: Int = 0
     ): File? {
         if (depth > maxDepth || !rootDir.exists() || !rootDir.isDirectory || !rootDir.canRead()) return null
-        val children = rootDir.listFiles() ?: return null
+        val children = try {
+            rootDir.listFiles()
+        } catch (_: Exception) {
+            null
+        } ?: return null
         if (targetName.isNotBlank() && children.any { it.isFile && it.name.equals(targetName, ignoreCase = true) }) {
             return rootDir
         }
@@ -575,7 +933,8 @@ object ExternalFolderPlaylistResolver {
         openedUri: Uri,
         openedMedia: MediaItemEntity,
         openedDisplayName: String,
-        openedSizeBytes: Long
+        openedSizeBytes: Long,
+        expectedFolderName: String? = null
     ): List<MediaItemEntity> {
         val resolver = context.contentResolver
         var targetBucketId: String? = null
@@ -611,18 +970,10 @@ object ExternalFolderPlaylistResolver {
         }
 
         // Attempt B: Match by DISPLAY_NAME (+ optional SIZE) in MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        if (targetBucketId.isNullOrBlank() && openedDisplayName.isNotBlank()) {
+        if (targetBucketId.isNullOrBlank() && openedDisplayName.isNotBlank() && openedSizeBytes > 0L) {
             try {
-                val selection = if (openedSizeBytes > 0L) {
-                    "${MediaStore.Video.Media.DISPLAY_NAME} = ? AND ${MediaStore.Video.Media.SIZE} = ?"
-                } else {
-                    "${MediaStore.Video.Media.DISPLAY_NAME} = ?"
-                }
-                val args = if (openedSizeBytes > 0L) {
-                    arrayOf(openedDisplayName, openedSizeBytes.toString())
-                } else {
-                    arrayOf(openedDisplayName)
-                }
+                val selection = "${MediaStore.Video.Media.DISPLAY_NAME} = ? AND ${MediaStore.Video.Media.SIZE} = ?"
+                val args = arrayOf(openedDisplayName, openedSizeBytes.toString())
                 resolver.query(
                     MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                     probeProjection,
@@ -631,15 +982,20 @@ object ExternalFolderPlaylistResolver {
                     null
                 )?.use { c ->
                     if (c.moveToFirst()) {
-                        val bCol = c.getColumnIndex(MediaStore.Video.Media.BUCKET_ID)
                         val bnCol = c.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
-                        val dCol = c.getColumnIndex(MediaStore.Video.Media.DATA)
-                        if (bCol != -1) targetBucketId = c.getString(bCol)
-                        if (bnCol != -1) targetFolderName = c.getString(bnCol)
-                        if (dCol != -1) {
-                            val dataPath = c.getString(dCol)
-                            if (!dataPath.isNullOrBlank()) {
-                                targetFolderPath = File(dataPath).parent
+                        val candidateFolder = if (bnCol != -1) c.getString(bnCol) else null
+                        if (expectedFolderName.isNullOrBlank() ||
+                            candidateFolder.equals(expectedFolderName, ignoreCase = true)
+                        ) {
+                            val bCol = c.getColumnIndex(MediaStore.Video.Media.BUCKET_ID)
+                            val dCol = c.getColumnIndex(MediaStore.Video.Media.DATA)
+                            if (bCol != -1) targetBucketId = c.getString(bCol)
+                            targetFolderName = candidateFolder
+                            if (dCol != -1) {
+                                val dataPath = c.getString(dCol)
+                                if (!dataPath.isNullOrBlank()) {
+                                    targetFolderPath = File(dataPath).parent
+                                }
                             }
                         }
                     }
@@ -727,17 +1083,108 @@ object ExternalFolderPlaylistResolver {
         return siblings
     }
 
-    private fun buildInitialFolderUriHint(openedUri: Uri): Uri? {
+    /**
+     * Extracts a clean storage-relative file path (e.g. ".folder/ep1.mp4") from
+     * externalstorage.documents, file://, or third-party File Manager FileProvider URIs.
+     */
+    internal fun extractRelativeFilePath(context: Context, uri: Uri): String? {
+        try {
+            val scheme = uri.scheme?.lowercase(Locale.ROOT)
+            val extRoot = Environment.getExternalStorageDirectory().absolutePath.replace('\\', '/').trimEnd('/')
+
+            if (scheme == ContentResolver.SCHEME_FILE) {
+                val p = uri.path?.replace('\\', '/') ?: return null
+                return stripStorageRootPrefix(p, extRoot)
+            }
+
+            if (uri.authority == EXTERNAL_STORAGE_AUTHORITY) {
+                val docId = if (DocumentsContract.isDocumentUri(context, uri)) {
+                    DocumentsContract.getDocumentId(uri)
+                } else {
+                    val decoded = Uri.decode(uri.toString())
+                    val docIdx = decoded.indexOf("/document/")
+                    if (docIdx != -1) decoded.substring(docIdx + "/document/".length) else return null
+                }
+                val colon = docId.indexOf(':')
+                if (colon != -1) {
+                    val rel = docId.substring(colon + 1).replace('\\', '/').trim('/')
+                    if (rel.isNotBlank() && isSafeRelativePath(rel)) return rel
+                }
+            }
+
+            val decodedPath = Uri.decode(uri.path ?: return null).replace('\\', '/')
+            // Direct embedded storage path inside FileProvider URIs (e.g. /root/storage/emulated/0/.folder/ep1.mp4)
+            stripStorageRootPrefix(decodedPath, extRoot)?.let { return it }
+
+            // Embedded "primary:" segment inside decoded URI string
+            val decodedFull = Uri.decode(uri.toString()).replace('\\', '/')
+            val primaryIdx = decodedFull.indexOf("primary:")
+            if (primaryIdx != -1) {
+                val rel = decodedFull.substring(primaryIdx + "primary:".length)
+                    .substringBefore('?')
+                    .substringBefore('#')
+                    .trim('/')
+                if (rel.isNotBlank() && isSafeRelativePath(rel)) return rel
+            }
+
+            // Common FileProvider root prefixes (e.g. /external_files/.folder/ep1.mp4)
+            val trimmed = decodedPath.trimStart('/')
+            for (prefix in COMMON_FILE_PROVIDER_ROOT_PREFIXES) {
+                if (trimmed.startsWith(prefix, ignoreCase = true)) {
+                    val rel = trimmed.substring(prefix.length).trim('/')
+                    if (rel.isNotBlank() && isSafeRelativePath(rel)) return rel
+                }
+            }
+        } catch (_: Exception) {}
+        return null
+    }
+
+    internal fun extractRelativeParentFolderHint(context: Context, uri: Uri): String? {
+        val relFile = extractRelativeFilePath(context, uri) ?: return null
+        if (!relFile.contains('/')) return null
+        val parent = relFile.substringBeforeLast('/').trim('/')
+        return parent.takeIf { it.isNotBlank() && isSafeRelativePath(it) }
+    }
+
+    private fun stripStorageRootPrefix(path: String, extRoot: String): String? {
+        val candidates = listOf(
+            "$extRoot/",
+            "/storage/emulated/0/",
+            "/sdcard/",
+            "/mnt/sdcard/"
+        )
+        for (prefix in candidates) {
+            val idx = path.indexOf(prefix, ignoreCase = true)
+            if (idx != -1) {
+                val rel = path.substring(idx + prefix.length).trim('/')
+                if (rel.isNotBlank() && isSafeRelativePath(rel)) return rel
+            }
+        }
+        return null
+    }
+
+    private fun isSafeRelativePath(rel: String): Boolean {
+        val segments = rel.split('/')
+        return segments.none { it == ".." || it.contains('\u0000') }
+    }
+
+    private fun buildInitialFolderUriHint(context: Context, openedUri: Uri): Uri? {
         return try {
-            if (openedUri.authority == "com.android.externalstorage.documents") {
+            if (openedUri.authority == EXTERNAL_STORAGE_AUTHORITY) {
                 val decoded = Uri.decode(openedUri.toString())
                 val docIdx = decoded.indexOf("/document/")
                 if (docIdx != -1) {
                     val docId = decoded.substring(docIdx + "/document/".length)
                     val parentId = if (docId.contains('/')) docId.substringBeforeLast('/') else docId.substringBefore(':') + ":"
-                    Uri.parse("content://com.android.externalstorage.documents/document/${Uri.encode(parentId)}")
-                } else null
-            } else null
+                    return DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, parentId)
+                }
+            }
+            val parentRel = extractRelativeParentFolderHint(context, openedUri)
+            if (!parentRel.isNullOrBlank()) {
+                DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:$parentRel")
+            } else {
+                null
+            }
         } catch (_: Exception) {
             null
         }
@@ -745,7 +1192,7 @@ object ExternalFolderPlaylistResolver {
 
     private fun resolvePhysicalFileFromDocumentUri(context: Context, uri: Uri): File? {
         return try {
-            if (uri.authority == "com.android.externalstorage.documents" &&
+            if (uri.authority == EXTERNAL_STORAGE_AUTHORITY &&
                 DocumentsContract.isDocumentUri(context, uri)
             ) {
                 val docId = DocumentsContract.getDocumentId(uri)
@@ -753,17 +1200,67 @@ object ExternalFolderPlaylistResolver {
                 if (colon != -1) {
                     val volume = docId.substring(0, colon)
                     val rel = docId.substring(colon + 1).trimStart('/')
+                    if (!isSafeRelativePath(rel)) return null
                     val base = if (volume.equals("primary", ignoreCase = true)) {
                         Environment.getExternalStorageDirectory()
                     } else {
                         File("/storage/$volume")
                     }
                     val f = if (rel.isBlank()) base else File(base, rel)
-                    if (f.exists() && f.isFile) f else null
+                    if (isWithinStorageRoot(f, base) && isFileActuallyReadable(f)) f else null
                 } else null
             } else null
         } catch (_: Exception) {
             null
+        }
+    }
+
+    internal fun resolvePhysicalFileFromContentProviderUri(uri: Uri): File? {
+        if (uri.scheme?.lowercase(Locale.ROOT) != ContentResolver.SCHEME_CONTENT) return null
+        if (uri.authority == MediaStore.AUTHORITY || uri.authority == EXTERNAL_STORAGE_AUTHORITY) return null
+        return try {
+            val extRoot = Environment.getExternalStorageDirectory()
+            val decodedPath = Uri.decode(uri.path ?: return null).replace('\\', '/')
+            val candidatePaths = mutableListOf<File>()
+
+            // Case 1: embedded absolute /storage/... or /sdcard/... path
+            val storageIdx = decodedPath.indexOf("/storage/")
+            if (storageIdx != -1) {
+                candidatePaths.add(File(decodedPath.substring(storageIdx)))
+            }
+            val sdcardIdx = decodedPath.indexOf("/sdcard/")
+            if (sdcardIdx != -1) {
+                candidatePaths.add(File(extRoot, decodedPath.substring(sdcardIdx + "/sdcard/".length)))
+            }
+
+            // Case 2: common FileProvider root aliases
+            val trimmed = decodedPath.trimStart('/')
+            for (prefix in COMMON_FILE_PROVIDER_ROOT_PREFIXES) {
+                if (trimmed.startsWith(prefix, ignoreCase = true)) {
+                    val rel = trimmed.substring(prefix.length).trim('/')
+                    if (rel.isNotBlank() && isSafeRelativePath(rel)) {
+                        candidatePaths.add(File(extRoot, rel))
+                    }
+                }
+            }
+
+            val storageBase = File("/storage")
+            candidatePaths.firstOrNull { candidate ->
+                (isWithinStorageRoot(candidate, extRoot) || isWithinStorageRoot(candidate, storageBase)) &&
+                    isFileActuallyReadable(candidate)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun isWithinStorageRoot(target: File, root: File): Boolean {
+        return try {
+            val canonicalTarget = target.canonicalPath
+            val canonicalRoot = root.canonicalPath
+            canonicalTarget == canonicalRoot || canonicalTarget.startsWith("$canonicalRoot${File.separator}")
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -782,7 +1279,7 @@ object ExternalFolderPlaylistResolver {
                         val path = cursor.getString(idx)
                         if (!path.isNullOrBlank()) {
                             val f = File(path)
-                            if (f.exists() && f.isFile) return f
+                            if (isFileActuallyReadable(f)) return f
                         }
                     }
                 }
@@ -804,13 +1301,14 @@ object ExternalFolderPlaylistResolver {
                 if (colon != -1) {
                     val volume = rest.substring(0, colon)
                     val rel = rest.substring(colon + 1).trimStart('/')
+                    if (!isSafeRelativePath(rel)) return null
                     val base = if (volume.equals("primary", ignoreCase = true)) {
                         Environment.getExternalStorageDirectory()
                     } else {
                         File("/storage/$volume")
                     }
                     val candidate = if (rel.isBlank()) base else File(base, rel)
-                    if (candidate.exists() && candidate.isDirectory) candidate else null
+                    if (isWithinStorageRoot(candidate, base) && candidate.exists() && candidate.isDirectory) candidate else null
                 } else null
             } else null
         } catch (_: Exception) {
