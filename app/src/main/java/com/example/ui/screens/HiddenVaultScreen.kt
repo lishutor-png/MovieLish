@@ -20,24 +20,35 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +70,8 @@ import com.example.ui.theme.CinemaDanger
 import com.example.ui.theme.DeepBlack
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.PureWhite
-import com.example.util.NaturalOrderComparator
+import com.example.util.MediaSorter
+import com.example.util.VideoSortOrder
 import com.example.util.VideoThumbnailView
 import java.util.concurrent.TimeUnit
 
@@ -72,9 +84,15 @@ fun HiddenVaultScreen(
     onChangeFolder: () -> Unit,
     onRefresh: () -> Unit,
     onClose: () -> Unit,
-    onDeleteVideo: (MediaItemEntity) -> Unit = {}
+    onDeleteVideo: (MediaItemEntity) -> Unit = {},
+    onRenameVideo: (MediaItemEntity, String) -> Unit = { _, _ -> },
+    sortOrder: VideoSortOrder = VideoSortOrder.NAME_ASC,
+    onSortOrderChange: (VideoSortOrder) -> Unit = {}
 ) {
     var itemToDelete by remember { mutableStateOf<MediaItemEntity?>(null) }
+    var itemToRename by remember { mutableStateOf<MediaItemEntity?>(null) }
+    var renameInputText by remember { mutableStateOf("") }
+    var showSortMenu by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
 
     Surface(
@@ -286,8 +304,8 @@ fun HiddenVaultScreen(
                     }
                 }
             } else {
-                val sortedVideos = remember(videos) {
-                    videos.sortedWith(NaturalOrderComparator::compareMedia)
+                val sortedVideos = remember(videos, sortOrder) {
+                    MediaSorter.sort(videos, sortOrder)
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -306,11 +324,71 @@ fun HiddenVaultScreen(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
                             )
-                            Text(
-                                text = "Urutan Nama A-Z",
-                                color = cs.onSurfaceVariant,
-                                fontSize = 11.sp
-                            )
+                            Box {
+                                FilterChip(
+                                    selected = true,
+                                    onClick = { showSortMenu = true },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Sort,
+                                            contentDescription = "Urutkan",
+                                            tint = BrightBlue,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = sortOrder.label,
+                                            fontSize = 11.sp,
+                                            color = BrightBlue,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = ElectricBlue.copy(alpha = 0.14f),
+                                        selectedLabelColor = BrightBlue
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = true,
+                                        selectedBorderColor = ElectricBlue.copy(alpha = 0.4f)
+                                    ),
+                                    modifier = Modifier.testTag("btn_sort_order_vault")
+                                )
+                                DropdownMenu(
+                                    expanded = showSortMenu,
+                                    onDismissRequest = { showSortMenu = false },
+                                    modifier = Modifier.background(cs.surface)
+                                ) {
+                                    VideoSortOrder.entries.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = option.label,
+                                                    color = if (option == sortOrder) BrightBlue else cs.onSurface,
+                                                    fontWeight = if (option == sortOrder) FontWeight.Bold else FontWeight.Normal
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                if (option == sortOrder) {
+                                                    Icon(
+                                                        Icons.Default.Check,
+                                                        contentDescription = null,
+                                                        tint = BrightBlue,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                showSortMenu = false
+                                                onSortOrderChange(option)
+                                            },
+                                            modifier = Modifier.testTag("vault_sort_opt_${option.name}")
+                                        )
+                                    }
+                                }
+                            }
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                     }
@@ -319,6 +397,10 @@ fun HiddenVaultScreen(
                         HiddenVideoCard(
                             video = video,
                             onClick = { onPlayVideo(video) },
+                            onRenameClick = {
+                                itemToRename = video
+                                renameInputText = video.title
+                            },
                             onDeleteClick = { itemToDelete = video }
                         )
                     }
@@ -381,6 +463,81 @@ fun HiddenVaultScreen(
                 containerColor = cs.surface
             )
         }
+
+        // Rename Confirmation Dialog for Vault Videos
+        if (itemToRename != null) {
+            val target = itemToRename!!
+            AlertDialog(
+                onDismissRequest = { itemToRename = null },
+                shape = RoundedCornerShape(18.dp),
+                title = {
+                    Text("Ubah Nama Video", fontWeight = FontWeight.Bold, color = cs.onSurface)
+                },
+                text = {
+                    Column {
+                        Text(
+                            text = "Nama berkas fisik (.${target.format.lowercase()}) akan ikut diubah.",
+                            color = cs.onSurfaceVariant,
+                            fontSize = 13.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = renameInputText,
+                            onValueChange = { renameInputText = it },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = cs.surfaceVariant,
+                                unfocusedContainerColor = cs.surfaceVariant,
+                                focusedTextColor = cs.onSurface,
+                                unfocusedTextColor = cs.onSurface,
+                                focusedBorderColor = BrightBlue,
+                                unfocusedBorderColor = cs.outlineVariant,
+                                cursorColor = BrightBlue
+                            ),
+                            trailingIcon = {
+                                if (renameInputText.isNotEmpty()) {
+                                    IconButton(onClick = { renameInputText = "" }) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Hapus teks",
+                                            tint = cs.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("input_rename_vault_video")
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val newName = renameInputText.trim()
+                            if (newName.isNotEmpty()) {
+                                onRenameVideo(target, newName)
+                            }
+                            itemToRename = null
+                        },
+                        enabled = renameInputText.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("btn_confirm_rename_vault_video")
+                    ) {
+                        Text("Simpan", color = PureWhite, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { itemToRename = null }) {
+                        Text("Batal", color = cs.onSurfaceVariant)
+                    }
+                },
+                containerColor = cs.surface
+            )
+        }
     }
 }
 
@@ -388,6 +545,7 @@ fun HiddenVaultScreen(
 fun HiddenVideoCard(
     video: MediaItemEntity,
     onClick: () -> Unit,
+    onRenameClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null
 ) {
     val cs = MaterialTheme.colorScheme
@@ -483,13 +641,31 @@ fun HiddenVideoCard(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (onRenameClick != null) {
+                    IconButton(
+                        onClick = onRenameClick,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ElectricBlue.copy(alpha = 0.14f))
+                            .testTag("btn_rename_vault_${video.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Ubah Nama Video",
+                            tint = BrightBlue,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
                 if (onDeleteClick != null) {
                     IconButton(
                         onClick = onDeleteClick,
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(CinemaDanger.copy(alpha = 0.14f))
                             .testTag("btn_delete_vault_${video.id}")

@@ -144,30 +144,18 @@ class MediaRepository(private val database: MoviLishDatabase) {
             }
 
             val isContentUri = item.fileUri.startsWith("content://")
+            val parsedUri = try { Uri.parse(item.fileUri) } catch (_: Exception) { null }
+            val isMediaStoreUri = isContentUri && (
+                parsedUri?.authority == android.provider.MediaStore.AUTHORITY ||
+                    item.fileUri.startsWith("content://media/")
+                )
 
-            // 1. Resolve real physical file path if possible
+            // 1. Resolve real physical file path (supports file://, externalstorage.documents, FileProvider, and MediaStore)
             try {
-                if (item.fileUri.startsWith("file://")) {
-                    realFilePath = Uri.parse(item.fileUri).path
-                } else if (isContentUri) {
-                    val uri = Uri.parse(item.fileUri)
-                    try {
-                        context.contentResolver.query(
-                            uri,
-                            arrayOf(android.provider.MediaStore.Video.Media.DATA),
-                            null,
-                            null,
-                            null
-                        )?.use { cursor ->
-                            if (cursor.moveToFirst()) {
-                                val idx = cursor.getColumnIndex(android.provider.MediaStore.Video.Media.DATA)
-                                if (idx != -1) {
-                                    realFilePath = cursor.getString(idx)
-                                }
-                            }
-                        }
-                    } catch (_: Exception) {}
-                } else {
+                if (parsedUri != null) {
+                    realFilePath = ExternalFolderPlaylistResolver.resolvePhysicalPathForUri(context, parsedUri)
+                }
+                if (realFilePath.isNullOrBlank() && item.fileUri.startsWith("/")) {
                     realFilePath = item.fileUri
                 }
 
@@ -202,7 +190,6 @@ class MediaRepository(private val database: MoviLishDatabase) {
                             failureReason = "Izin hapus berkas ditolak oleh sistem atau penyimpanan hanya-baca"
                         }
                     } else if (!isContentUri) {
-                        // Only treat missing physical path as already deleted for direct file:// paths
                         failureReason = "Berkas video fisik tidak ditemukan di penyimpanan"
                     }
                 } catch (e: SecurityException) {
@@ -212,44 +199,73 @@ class MediaRepository(private val database: MoviLishDatabase) {
                 }
             }
 
-            // 3. Storage Access Framework (SAF) Document Deletion if applicable
-            if (isContentUri && !isDeleted) {
-                val uri = Uri.parse(item.fileUri)
-                try {
-                    if (android.provider.DocumentsContract.isDocumentUri(context, uri)) {
-                        val ok = android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri)
-                        if (ok) isDeleted = true
-                    }
-                } catch (e: SecurityException) {
-                    failureReason = "Izin hapus dokumen SAF tidak tersedia"
-                } catch (_: Exception) {}
+            // 3. Storage Access Framework (SAF) Document Deletion (direct URI + persisted tree lookup for .folder)
+            if (!isDeleted) {
+                val safUris = LinkedHashSet<Uri>()
+                if (isContentUri && parsedUri != null && !isMediaStoreUri) {
+                    safUris.add(parsedUri)
+                }
+                val savedTreeDocUri = try {
+                    ExternalFolderPlaylistResolver.resolveDocumentUriFromSavedTrees(context, item)
+                } catch (_: Exception) {
+                    null
+                }
+                if (savedTreeDocUri != null) {
+                    safUris.add(savedTreeDocUri)
+                }
 
-                if (!isDeleted) {
+                for (safUri in safUris) {
+                    if (isDeleted) break
                     try {
-                        val docFile = androidx.documentfile.provider.DocumentFile.fromSingleUri(context, uri)
-                        if (docFile != null && docFile.exists()) {
-                            if (docFile.isDirectory) {
-                                failedItems.add(item to "Target adalah folder, bukan berkas video")
-                                continue
-                            }
-                            if (docFile.delete()) isDeleted = true
+                        if (android.provider.DocumentsContract.isDocumentUri(context, safUri)) {
+                            val ok = android.provider.DocumentsContract.deleteDocument(context.contentResolver, safUri)
+                            if (ok) isDeleted = true
                         }
                     } catch (e: SecurityException) {
-                        failureReason = "Izin hapus dokumen SAF tidak tersedia"
+                        failureReason = "Izin tulis/hapus folder SAF belum diberikan. Berikan ulang akses folder."
                     } catch (_: Exception) {}
+
+                    if (!isDeleted) {
+                        try {
+                            val docFile = androidx.documentfile.provider.DocumentFile.fromSingleUri(context, safUri)
+                            if (docFile != null && docFile.exists()) {
+                                if (docFile.isDirectory) {
+                                    failedItems.add(item to "Target adalah folder, bukan berkas video")
+                                    isDeleted = false
+                                    failureReason = "Target adalah folder, bukan berkas video"
+                                    break
+                                }
+                                if (docFile.delete() && !docFile.exists()) {
+                                    isDeleted = true
+                                }
+                            }
+                        } catch (e: SecurityException) {
+                            failureReason = "Izin tulis/hapus folder SAF belum diberikan. Berikan ulang akses folder."
+                        } catch (_: Exception) {}
+                    }
                 }
             }
 
-            // 4. ContentResolver Deletion for MediaStore
-            if (isContentUri && !isDeleted) {
-                val uri = Uri.parse(item.fileUri)
+            // Double-check physical file disappearance when we know the physical path
+            if (isDeleted && !realFilePath.isNullOrBlank()) {
                 try {
-                    val rows = context.contentResolver.delete(uri, null, null)
+                    val verifyFile = java.io.File(realFilePath)
+                    if (verifyFile.exists()) {
+                        isDeleted = false
+                        failureReason = "Berkas fisik masih ada di penyimpanan. Izinkan akses tulis folder untuk menghapus."
+                    }
+                } catch (_: Exception) {}
+            }
+
+            // 4. ContentResolver Deletion strictly for MediaStore URIs
+            if (isMediaStoreUri && !isDeleted && parsedUri != null) {
+                try {
+                    val rows = context.contentResolver.delete(parsedUri, null, null)
                     if (rows > 0) {
                         isDeleted = true
                     } else {
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                            contentUrisToRequest.add(uri)
+                            contentUrisToRequest.add(parsedUri)
                             itemsNeedingConsent.add(item)
                             needsConsentForItem = true
                         } else if (failureReason == null) {
@@ -273,12 +289,20 @@ class MediaRepository(private val database: MoviLishDatabase) {
                     }
                     // On Android 11+ (R) SecurityException
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                        contentUrisToRequest.add(uri)
+                        contentUrisToRequest.add(parsedUri)
                         itemsNeedingConsent.add(item)
                         needsConsentForItem = true
                     } else {
                         failureReason = "Izin menghapus berkas ditolak oleh sistem"
                     }
+                }
+            }
+
+            if (!isDeleted && !needsConsentForItem && failureReason == null) {
+                failureReason = if (isContentUri && !isMediaStoreUri) {
+                    "Izin hapus ke folder tersembunyi belum tersedia. Ketuk AKSES FOLDER lalu pilih folder tersebut agar file fisik bisa dihapus."
+                } else {
+                    "Berkas tidak memiliki izin hapus"
                 }
             }
 
@@ -475,6 +499,17 @@ class MediaRepository(private val database: MoviLishDatabase) {
     suspend fun renameMedia(item: MediaItemEntity, newTitle: String, context: Context): RenameMediaResult = withContext(Dispatchers.IO) {
         val trimmed = newTitle.trim()
         if (trimmed.isEmpty()) return@withContext RenameMediaResult.Error("Nama tidak boleh kosong")
+        if (INVALID_FILENAME_CHARS.containsMatchIn(trimmed)) {
+            return@withContext RenameMediaResult.Error("Nama file tidak boleh mengandung karakter / \\ : * ? \" < > |")
+        }
+
+        val isEphemeralItem = isEphemeralHiddenOrExternal(item)
+        val parsedUri = try { Uri.parse(item.fileUri) } catch (_: Exception) { null }
+        val isContentUri = item.fileUri.startsWith("content://")
+        val isMediaStoreUri = isContentUri && (
+            parsedUri?.authority == android.provider.MediaStore.AUTHORITY ||
+                item.fileUri.startsWith("content://media/")
+            )
 
         // 1. Determine original file extension
         val ext = getMediaFileExtension(item, context)
@@ -482,84 +517,123 @@ class MediaRepository(private val database: MoviLishDatabase) {
         // 2. Resolve clean base title and new physical filename
         val (cleanTitle, newFileName) = resolveCleanTitleAndFileName(trimmed, ext)
 
-        // 3. Resolve physical file path on device storage
+        // 3. Resolve physical file path on device storage (supports regular & dot-prefixed hidden folders)
         val physicalPath = resolvePhysicalPath(item, context)
 
         var physicallyRenamed = false
         var updatedFileUri = item.fileUri
         var updatedFolderPath = item.folderPath
+        var failureReason: String? = null
 
         // 4. Try direct file rename on physical storage
         if (!physicalPath.isNullOrBlank()) {
             try {
                 val oldFile = java.io.File(physicalPath)
                 if (oldFile.exists()) {
-                    val newFile = java.io.File(oldFile.parentFile, newFileName)
-                    if (oldFile.renameTo(newFile)) {
-                        physicallyRenamed = true
-                        if (item.fileUri.startsWith("file://")) {
-                            updatedFileUri = "file://${newFile.absolutePath}"
-                        }
-                        updatedFolderPath = newFile.parent ?: item.folderPath
+                    val parent = oldFile.parentFile
+                    if (parent != null) {
+                        val newFile = java.io.File(parent, newFileName)
+                        if (newFile.canonicalPath == oldFile.canonicalPath) {
+                            physicallyRenamed = true
+                        } else if (newFile.exists()) {
+                            return@withContext RenameMediaResult.Error("Nama file '$newFileName' sudah ada di folder ini.")
+                        } else if (oldFile.renameTo(newFile) && newFile.exists()) {
+                            physicallyRenamed = true
+                            if (item.fileUri.startsWith("file://")) {
+                                updatedFileUri = Uri.fromFile(newFile).toString()
+                            } else if (item.fileUri.startsWith("/")) {
+                                updatedFileUri = newFile.absolutePath
+                            }
+                            updatedFolderPath = newFile.parent ?: item.folderPath
 
-                        // Rescan both old and new paths in Android MediaScanner
-                        try {
-                            android.media.MediaScannerConnection.scanFile(
-                                context,
-                                arrayOf(oldFile.absolutePath, newFile.absolutePath),
-                                null,
-                                null
-                            )
-                        } catch (_: Exception) {}
-
-                        // If it's a MediaStore content URI, also update MediaStore record
-                        if (item.fileUri.startsWith("content://")) {
+                            // Rescan both old and new paths in Android MediaScanner
                             try {
-                                val values = android.content.ContentValues().apply {
-                                    put(android.provider.MediaStore.Video.Media.DATA, newFile.absolutePath)
-                                    put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, newFileName)
-                                    put(android.provider.MediaStore.Video.Media.TITLE, cleanTitle)
-                                }
-                                context.contentResolver.update(android.net.Uri.parse(item.fileUri), values, null, null)
+                                android.media.MediaScannerConnection.scanFile(
+                                    context,
+                                    arrayOf(oldFile.absolutePath, newFile.absolutePath),
+                                    null,
+                                    null
+                                )
                             } catch (_: Exception) {}
+
+                            // If it's a MediaStore content URI, also update MediaStore record
+                            if (isMediaStoreUri && parsedUri != null) {
+                                try {
+                                    val values = android.content.ContentValues().apply {
+                                        put(android.provider.MediaStore.Video.Media.DATA, newFile.absolutePath)
+                                        put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, newFileName)
+                                        put(android.provider.MediaStore.Video.Media.TITLE, cleanTitle)
+                                    }
+                                    context.contentResolver.update(parsedUri, values, null, null)
+                                } catch (_: Exception) {}
+                            }
+                        } else {
+                            failureReason = "Izin mengubah nama berkas fisik ditolak oleh sistem."
                         }
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: SecurityException) {
+                failureReason = "Izin ubah nama ditolak: ${e.message ?: "akses dibatasi"}"
+            } catch (e: Exception) {
+                failureReason = "Gagal mengubah nama berkas: ${e.message ?: "kesalahan I/O"}"
+            }
         }
 
-        // 5. Try SAF Document rename if document URI
-        if (!physicallyRenamed && item.fileUri.startsWith("content://")) {
-            val uri = android.net.Uri.parse(item.fileUri)
-            try {
-                if (android.provider.DocumentsContract.isDocumentUri(context, uri)) {
-                    val renamedUri = android.provider.DocumentsContract.renameDocument(context.contentResolver, uri, newFileName)
-                    if (renamedUri != null) {
-                        physicallyRenamed = true
-                        updatedFileUri = renamedUri.toString()
-                    }
-                }
-            } catch (_: Exception) {}
+        // 5. Try SAF Document rename (direct URI + persisted tree lookup for dot-prefixed hidden folders)
+        if (!physicallyRenamed) {
+            val safUris = LinkedHashSet<Uri>()
+            if (isContentUri && parsedUri != null && !isMediaStoreUri) {
+                safUris.add(parsedUri)
+            }
+            val savedTreeDocUri = try {
+                ExternalFolderPlaylistResolver.resolveDocumentUriFromSavedTrees(context, item)
+            } catch (_: Exception) {
+                null
+            }
+            if (savedTreeDocUri != null) {
+                safUris.add(savedTreeDocUri)
+            }
 
-            try {
-                val doc = androidx.documentfile.provider.DocumentFile.fromSingleUri(context, uri)
-                if (doc != null && doc.exists()) {
-                    if (doc.renameTo(newFileName)) {
-                        physicallyRenamed = true
+            for (safUri in safUris) {
+                if (physicallyRenamed) break
+                try {
+                    if (android.provider.DocumentsContract.isDocumentUri(context, safUri)) {
+                        val renamedUri = android.provider.DocumentsContract.renameDocument(
+                            context.contentResolver,
+                            safUri,
+                            newFileName
+                        )
+                        if (renamedUri != null) {
+                            physicallyRenamed = true
+                            updatedFileUri = renamedUri.toString()
+                        }
                     }
+                } catch (e: SecurityException) {
+                    failureReason = "Izin tulis folder SAF belum tersedia. Berikan ulang akses folder."
+                } catch (_: Exception) {}
+
+                if (!physicallyRenamed) {
+                    try {
+                        val doc = androidx.documentfile.provider.DocumentFile.fromSingleUri(context, safUri)
+                        if (doc != null && doc.exists() && doc.renameTo(newFileName)) {
+                            physicallyRenamed = true
+                            updatedFileUri = doc.uri.toString()
+                        }
+                    } catch (e: SecurityException) {
+                        failureReason = "Izin tulis folder SAF belum tersedia. Berikan ulang akses folder."
+                    } catch (_: Exception) {}
                 }
-            } catch (_: Exception) {}
+            }
         }
 
-        // 6. Try MediaStore update if still not renamed
-        if (!physicallyRenamed && item.fileUri.startsWith("content://")) {
-            val uri = android.net.Uri.parse(item.fileUri)
+        // 6. Try MediaStore update strictly for MediaStore content:// URIs
+        if (!physicallyRenamed && isMediaStoreUri && parsedUri != null) {
             val values = android.content.ContentValues().apply {
                 put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, newFileName)
                 put(android.provider.MediaStore.Video.Media.TITLE, cleanTitle)
             }
             try {
-                val rows = context.contentResolver.update(uri, values, null, null)
+                val rows = context.contentResolver.update(parsedUri, values, null, null)
                 if (rows > 0) {
                     physicallyRenamed = true
                     if (!physicalPath.isNullOrBlank()) {
@@ -574,21 +648,18 @@ class MediaRepository(private val database: MoviLishDatabase) {
                             )
                         } catch (_: Exception) {}
                     }
-                } else {
-                    // Might need write consent on Android 11+
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                        try {
-                            val pendingIntent = android.provider.MediaStore.createWriteRequest(
-                                context.contentResolver,
-                                listOf(uri)
-                            )
-                            return@withContext RenameMediaResult.RequiresConsent(
-                                intentSender = pendingIntent.intentSender,
-                                item = item,
-                                newTitle = cleanTitle
-                            )
-                        } catch (_: Exception) {}
-                    }
+                } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    try {
+                        val pendingIntent = android.provider.MediaStore.createWriteRequest(
+                            context.contentResolver,
+                            listOf(parsedUri)
+                        )
+                        return@withContext RenameMediaResult.RequiresConsent(
+                            intentSender = pendingIntent.intentSender,
+                            item = item,
+                            newTitle = cleanTitle
+                        )
+                    } catch (_: Exception) {}
                 }
             } catch (e: Exception) {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && e is android.app.RecoverableSecurityException) {
@@ -602,7 +673,7 @@ class MediaRepository(private val database: MoviLishDatabase) {
                     try {
                         val pendingIntent = android.provider.MediaStore.createWriteRequest(
                             context.contentResolver,
-                            listOf(uri)
+                            listOf(parsedUri)
                         )
                         return@withContext RenameMediaResult.RequiresConsent(
                             intentSender = pendingIntent.intentSender,
@@ -611,32 +682,53 @@ class MediaRepository(private val database: MoviLishDatabase) {
                         )
                     } catch (_: Exception) {}
                 }
+                failureReason = "Izin ubah nama MediaStore ditolak oleh sistem."
             }
         }
 
-        // 7. Store persistently in SharedPreferences so reload never reverts
-        val prefs = context.getSharedPreferences("movilish_renamed_titles", Context.MODE_PRIVATE)
-        val editor = prefs.edit()
-        editor.putString(item.id, cleanTitle)
-        editor.putString(item.fileUri, cleanTitle)
-        editor.putString(updatedFileUri, cleanTitle)
-        if (!physicalPath.isNullOrBlank()) {
-            editor.putString(physicalPath, cleanTitle)
-            val oldF = java.io.File(physicalPath)
-            val newF = java.io.File(oldF.parentFile, newFileName)
-            editor.putString(newF.absolutePath, cleanTitle)
+        // CRITICAL: Never fake success when the physical file was not actually renamed!
+        if (!physicallyRenamed) {
+            return@withContext RenameMediaResult.Error(
+                failureReason ?: if (isContentUri && !isMediaStoreUri) {
+                    "Berkas fisik tidak dapat diganti namanya. Ketuk AKSES FOLDER lalu pilih folder tersebut untuk memberi izin tulis."
+                } else {
+                    "Gagal mengganti nama berkas fisik di penyimpanan perangkat."
+                }
+            )
         }
-        editor.apply()
 
-        // 8. Update Room DB
         val updatedItem = item.copy(
             title = cleanTitle,
             fileUri = updatedFileUri,
             folderPath = updatedFolderPath
         )
-        mediaDao.insertMedia(updatedItem)
+
+        // 7. Store persistently & update Room DB ONLY for main library items (never leak hidden/external items into Home!)
+        if (!isEphemeralItem) {
+            val prefs = context.getSharedPreferences("movilish_renamed_titles", Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            editor.putString(item.id, cleanTitle)
+            editor.putString(item.fileUri, cleanTitle)
+            editor.putString(updatedFileUri, cleanTitle)
+            if (!physicalPath.isNullOrBlank()) {
+                editor.putString(physicalPath, cleanTitle)
+                val oldF = java.io.File(physicalPath)
+                val newF = java.io.File(oldF.parentFile, newFileName)
+                editor.putString(newF.absolutePath, cleanTitle)
+            }
+            editor.apply()
+
+            mediaDao.insertMedia(updatedItem)
+        }
 
         RenameMediaResult.Success(updatedItem)
+    }
+
+    private fun isEphemeralHiddenOrExternal(item: MediaItemEntity): Boolean {
+        return item.id.startsWith("ext_") ||
+            item.id.startsWith("external_") ||
+            item.id.startsWith("vault_") ||
+            SmartMediaScanner.isInsideHiddenFolder(item.folderPath, item.folderName)
     }
 
     suspend fun completeRenameAfterConsent(item: MediaItemEntity, newTitle: String, context: Context): Boolean = withContext(Dispatchers.IO) {
@@ -767,34 +859,20 @@ class MediaRepository(private val database: MoviLishDatabase) {
 
     private fun resolvePhysicalPath(item: MediaItemEntity, context: Context): String? {
         try {
-            if (item.fileUri.startsWith("file://")) {
-                return android.net.Uri.parse(item.fileUri).path
+            val parsed = try { Uri.parse(item.fileUri) } catch (_: Exception) { null }
+            if (parsed != null) {
+                val resolved = ExternalFolderPlaylistResolver.resolvePhysicalPathForUri(context, parsed)
+                if (!resolved.isNullOrBlank()) return resolved
             }
             if (item.fileUri.startsWith("/")) {
                 return item.fileUri
-            }
-            if (item.fileUri.startsWith("content://")) {
-                val uri = android.net.Uri.parse(item.fileUri)
-                context.contentResolver.query(
-                    uri,
-                    arrayOf(android.provider.MediaStore.Video.Media.DATA),
-                    null, null, null
-                )?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val idx = cursor.getColumnIndex(android.provider.MediaStore.Video.Media.DATA)
-                        if (idx != -1) {
-                            val path = cursor.getString(idx)
-                            if (!path.isNullOrBlank()) return path
-                        }
-                    }
-                }
             }
             if (!item.folderPath.isNullOrBlank()) {
                 val folder = java.io.File(item.folderPath)
                 if (folder.exists() && folder.isDirectory) {
                     val matching = folder.listFiles { f ->
-                        f.isFile && (f.name == item.title || f.nameWithoutExtension == item.title ||
-                                f.name.startsWith(item.title, ignoreCase = true))
+                        f.isFile && (f.name == item.title || f.nameWithoutExtension == item.title) &&
+                            f.extension.lowercase() in SmartMediaScanner.SUPPORTED_VIDEO_EXTENSIONS
                     }
                     if (!matching.isNullOrEmpty()) {
                         return matching.first().absolutePath
@@ -803,6 +881,10 @@ class MediaRepository(private val database: MoviLishDatabase) {
             }
         } catch (_: Exception) {}
         return null
+    }
+
+    companion object {
+        private val INVALID_FILENAME_CHARS = Regex("[\\\\/:*?\"<>|]")
     }
 
     suspend fun scanDeviceLibrary(context: Context): Int = withContext(Dispatchers.IO) {

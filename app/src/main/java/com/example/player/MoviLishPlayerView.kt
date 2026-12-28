@@ -43,8 +43,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
@@ -60,6 +63,7 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.StayCurrentPortrait
 import androidx.compose.material.icons.filled.Subtitles
@@ -77,6 +81,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -135,6 +141,7 @@ import com.example.ui.components.StopWarningOverlay
 import com.example.ui.components.SubtitleOverlay
 import com.example.ui.components.SubtitleSettingsSheet
 import com.example.ui.components.formatTime
+import com.example.util.VideoSortOrder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import com.example.ui.theme.CinemaDanger
@@ -187,6 +194,9 @@ fun MoviLishPlayerView(
     onSkipScheduledStopToday: (() -> Unit)? = null,
     autoStopEvents: Flow<AutoStopReason> = emptyFlow(),
     onDeleteCurrentVideo: ((MediaItemEntity, List<MediaItemEntity>) -> Unit)? = null,
+    onRenameCurrentVideo: ((MediaItemEntity, String) -> Unit)? = null,
+    playlistSortOrder: VideoSortOrder = VideoSortOrder.NAME_ASC,
+    onChangePlaylistSortOrder: ((VideoSortOrder) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -255,6 +265,9 @@ fun MoviLishPlayerView(
     var showSpeedMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showDeleteCurrentDialog by remember { mutableStateOf(false) }
+    var showRenameCurrentDialog by remember { mutableStateOf(false) }
+    var renameInputText by remember { mutableStateOf(media.title) }
+    var showSortPlaylistDialog by remember { mutableStateOf(false) }
     var showSubtitleSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var localSleepTimerState by remember { mutableStateOf(sleepTimerState) }
@@ -1758,6 +1771,33 @@ fun MoviLishPlayerView(
                                     showControls = false
                                 }
                             )
+                            if (onChangePlaylistSortOrder != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Urutkan: ${playlistSortOrder.label}", color = Color.White) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Sort, contentDescription = null, tint = CobaltBright)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showSortPlaylistDialog = true
+                                    },
+                                    modifier = Modifier.testTag("menu_player_sort_playlist")
+                                )
+                            }
+                            if (onRenameCurrentVideo != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Ubah Nama Video", color = Color.White) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Edit, contentDescription = null, tint = Color.White)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        renameInputText = media.title
+                                        showRenameCurrentDialog = true
+                                    },
+                                    modifier = Modifier.testTag("menu_player_rename_video")
+                                )
+                            }
                             if (onDeleteCurrentVideo != null) {
                                 HorizontalDivider(color = DarkOutline)
                                 DropdownMenuItem(
@@ -2380,6 +2420,145 @@ fun MoviLishPlayerView(
                         modifier = Modifier.testTag("btn_cancel_player_delete")
                     ) {
                         Text("Batal", color = DarkOnSurfaceVariant)
+                    }
+                }
+            )
+        }
+
+        // Rename Current Video Dialog inside Player
+        if (showRenameCurrentDialog) {
+            AlertDialog(
+                onDismissRequest = { showRenameCurrentDialog = false },
+                containerColor = DarkSurface,
+                shape = RoundedCornerShape(18.dp),
+                title = {
+                    Text(
+                        text = "Ubah Nama Video",
+                        color = DarkOnSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column {
+                        Text(
+                            text = "Berkas fisik (.${media.format.lowercase()}) akan ikut diganti namanya.",
+                            color = DarkOnSurfaceVariant,
+                            fontSize = 13.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = renameInputText,
+                            onValueChange = { renameInputText = it },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = DarkBackground,
+                                unfocusedContainerColor = DarkBackground,
+                                focusedTextColor = DarkOnSurface,
+                                unfocusedTextColor = DarkOnSurface,
+                                focusedBorderColor = CobaltBright,
+                                unfocusedBorderColor = DarkOutline,
+                                cursorColor = CobaltBright
+                            ),
+                            trailingIcon = {
+                                if (renameInputText.isNotEmpty()) {
+                                    IconButton(onClick = { renameInputText = "" }) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Hapus teks",
+                                            tint = DarkOnSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("input_player_rename_video")
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val newName = renameInputText.trim()
+                            if (newName.isNotEmpty()) {
+                                onRenameCurrentVideo?.invoke(media, newName)
+                            }
+                            showRenameCurrentDialog = false
+                        },
+                        enabled = renameInputText.isNotBlank(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = CobaltBrand),
+                        modifier = Modifier.testTag("btn_confirm_player_rename")
+                    ) {
+                        Text("Simpan", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showRenameCurrentDialog = false },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("btn_cancel_player_rename")
+                    ) {
+                        Text("Batal", color = DarkOnSurfaceVariant)
+                    }
+                }
+            )
+        }
+
+        // Sort Playlist Dialog inside Player
+        if (showSortPlaylistDialog) {
+            AlertDialog(
+                onDismissRequest = { showSortPlaylistDialog = false },
+                containerColor = DarkSurface,
+                shape = RoundedCornerShape(18.dp),
+                title = {
+                    Text(
+                        text = "Urutkan Daftar Putar",
+                        color = DarkOnSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        VideoSortOrder.entries.forEach { option ->
+                            val selected = option == playlistSortOrder
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) CobaltBrand.copy(alpha = 0.2f) else Color.Transparent)
+                                    .clickable {
+                                        showSortPlaylistDialog = false
+                                        onChangePlaylistSortOrder?.invoke(option)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                                    .testTag("player_sort_opt_${option.name}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = option.label,
+                                    color = if (selected) CobaltBright else DarkOnSurface,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 14.sp
+                                )
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = CobaltBright,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showSortPlaylistDialog = false }) {
+                        Text("Tutup", color = DarkOnSurfaceVariant)
                     }
                 }
             )

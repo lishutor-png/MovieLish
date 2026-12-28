@@ -268,35 +268,35 @@ object HiddenVaultManager {
     suspend fun deleteHiddenVideo(context: Context, item: MediaItemEntity): Boolean = withContext(Dispatchers.IO) {
         var deleted = false
         var targetPath: String? = null
+        val uri = try { Uri.parse(item.fileUri) } catch (_: Exception) { null }
 
-        // 1. Direct physical file deletion
-        try {
-            val uri = Uri.parse(item.fileUri)
-            targetPath = if (uri.scheme == "file") uri.path else null
-            if (targetPath.isNullOrBlank() && item.fileUri.startsWith("/")) {
-                targetPath = item.fileUri
-            }
-            if (!targetPath.isNullOrBlank()) {
+        // 1. Resolve physical path (handles file://, /abs, externalstorage.documents, FileProvider)
+        targetPath = if (uri != null) {
+            com.example.data.repository.ExternalFolderPlaylistResolver.resolvePhysicalPathForUri(context, uri)
+        } else null
+        if (targetPath.isNullOrBlank() && item.fileUri.startsWith("/")) {
+            targetPath = item.fileUri
+        }
+
+        if (!targetPath.isNullOrBlank()) {
+            try {
                 val f = File(targetPath)
-                if (f.exists()) {
-                    deleted = f.delete()
-                } else {
-                    deleted = true
+                if (f.exists() && f.isFile) {
+                    deleted = f.delete() || !f.exists()
                 }
-            }
-        } catch (_: Exception) {}
+            } catch (_: Exception) {}
+        }
 
-        // 2. Search directory by filename if path not directly pointing to file
+        // 2. Exact filename match inside folderPath (no fuzzy prefix matching)
         if (!deleted && !item.folderPath.isNullOrBlank()) {
             try {
                 val dir = File(item.folderPath)
                 if (dir.exists() && dir.isDirectory) {
                     val matching = dir.listFiles { f ->
-                        f.isFile && (f.name == item.title || f.nameWithoutExtension == item.title ||
-                                f.name.startsWith(item.title, ignoreCase = true))
+                        f.isFile && (f.name == item.title || f.nameWithoutExtension == item.title)
                     }
                     matching?.forEach { f ->
-                        if (f.delete()) {
+                        if (f.delete() || !f.exists()) {
                             deleted = true
                             targetPath = f.absolutePath
                         }
@@ -305,35 +305,144 @@ object HiddenVaultManager {
             } catch (_: Exception) {}
         }
 
-        // 3. DocumentFile / DocumentsContract deletion if content URI
-        if (item.fileUri.startsWith("content://")) {
-            try {
-                val uri = Uri.parse(item.fileUri)
-                val doc = DocumentFile.fromSingleUri(context, uri)
-                if (doc != null && doc.exists()) {
-                    if (doc.delete()) deleted = true
+        // 3. SAF Document deletion (direct URI + persisted tree lookup)
+        if (!deleted) {
+            val safUris = LinkedHashSet<Uri>()
+            if (uri != null && item.fileUri.startsWith("content://")) {
+                safUris.add(uri)
+            }
+            com.example.data.repository.ExternalFolderPlaylistResolver
+                .resolveDocumentUriFromSavedTrees(context, item)
+                ?.let { safUris.add(it) }
+
+            for (safUri in safUris) {
+                if (deleted) break
+                try {
+                    if (android.provider.DocumentsContract.isDocumentUri(context, safUri)) {
+                        if (android.provider.DocumentsContract.deleteDocument(context.contentResolver, safUri)) {
+                            deleted = true
+                        }
+                    }
+                } catch (_: Exception) {}
+                if (!deleted) {
+                    try {
+                        val doc = DocumentFile.fromSingleUri(context, safUri)
+                        if (doc != null && doc.exists() && doc.isFile && doc.delete() && !doc.exists()) {
+                            deleted = true
+                        }
+                    } catch (_: Exception) {}
                 }
-                if (!deleted && android.provider.DocumentsContract.isDocumentUri(context, uri)) {
-                    if (android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri)) {
-                        deleted = true
+            }
+        }
+
+        // Verify physical file is genuinely gone before confirming success & blacklisting
+        if (deleted && !targetPath.isNullOrBlank()) {
+            try {
+                if (File(targetPath).exists()) deleted = false
+            } catch (_: Exception) {}
+        }
+
+        if (deleted) {
+            val blacklistPrefs = context.getSharedPreferences("movilish_deleted_media", Context.MODE_PRIVATE)
+            val editor = blacklistPrefs.edit()
+            editor.putBoolean(item.id, true)
+            editor.putBoolean(item.fileUri, true)
+            if (!targetPath.isNullOrBlank()) {
+                editor.putBoolean(targetPath, true)
+                try {
+                    android.media.MediaScannerConnection.scanFile(context, arrayOf(targetPath), null, null)
+                } catch (_: Exception) {}
+            }
+            editor.apply()
+        }
+
+        deleted
+    }
+
+    suspend fun renameHiddenVideo(
+        context: Context,
+        item: MediaItemEntity,
+        newTitle: String
+    ): MediaItemEntity? = withContext(Dispatchers.IO) {
+        val trimmed = newTitle.trim()
+        if (trimmed.isEmpty() || Regex("[\\\\/:*?\"<>|]").containsMatchIn(trimmed)) return@withContext null
+
+        val uri = try { Uri.parse(item.fileUri) } catch (_: Exception) { null }
+        val ext = item.format.lowercase(Locale.ROOT).removePrefix(".").takeIf { it.isNotBlank() && it.length <= 5 } ?: "mp4"
+        val (cleanTitle, newFileName) = if (trimmed.endsWith(".$ext", ignoreCase = true)) {
+            trimmed.substringBeforeLast('.') to trimmed
+        } else {
+            trimmed to "$trimmed.$ext"
+        }
+
+        // 1. Direct physical file rename inside dot-prefixed hidden folder
+        val physicalPath = if (uri != null) {
+            com.example.data.repository.ExternalFolderPlaylistResolver.resolvePhysicalPathForUri(context, uri)
+        } else null
+        if (!physicalPath.isNullOrBlank()) {
+            try {
+                val oldFile = File(physicalPath)
+                val parent = oldFile.parentFile
+                if (oldFile.exists() && parent != null) {
+                    val newFile = File(parent, newFileName)
+                    if (newFile.canonicalPath == oldFile.canonicalPath) {
+                        return@withContext item.copy(title = cleanTitle)
+                    }
+                    if (!newFile.exists() && oldFile.renameTo(newFile) && newFile.exists()) {
+                        try {
+                            android.media.MediaScannerConnection.scanFile(
+                                context,
+                                arrayOf(oldFile.absolutePath, newFile.absolutePath),
+                                null,
+                                null
+                            )
+                        } catch (_: Exception) {}
+                        return@withContext item.copy(
+                            title = cleanTitle,
+                            fileUri = Uri.fromFile(newFile).toString(),
+                            folderPath = newFile.parent ?: item.folderPath
+                        )
                     }
                 }
             } catch (_: Exception) {}
         }
 
-        // Always blacklist deleted item so scanner never discovers it again
-        val blacklistPrefs = context.getSharedPreferences("movilish_deleted_media", Context.MODE_PRIVATE)
-        val editor = blacklistPrefs.edit()
-        editor.putBoolean(item.id, true)
-        editor.putBoolean(item.fileUri, true)
-        if (!targetPath.isNullOrBlank()) {
-            editor.putBoolean(targetPath, true)
+        // 2. SAF Document rename (direct URI + persisted tree lookup)
+        val safUris = LinkedHashSet<Uri>()
+        if (uri != null && item.fileUri.startsWith("content://")) {
+            safUris.add(uri)
+        }
+        com.example.data.repository.ExternalFolderPlaylistResolver
+            .resolveDocumentUriFromSavedTrees(context, item)
+            ?.let { safUris.add(it) }
+
+        for (safUri in safUris) {
             try {
-                android.media.MediaScannerConnection.scanFile(context, arrayOf(targetPath), null, null)
+                if (android.provider.DocumentsContract.isDocumentUri(context, safUri)) {
+                    val renamedUri = android.provider.DocumentsContract.renameDocument(
+                        context.contentResolver,
+                        safUri,
+                        newFileName
+                    )
+                    if (renamedUri != null) {
+                        return@withContext item.copy(
+                            title = cleanTitle,
+                            fileUri = renamedUri.toString()
+                        )
+                    }
+                }
+            } catch (_: Exception) {}
+            try {
+                val doc = DocumentFile.fromSingleUri(context, safUri)
+                if (doc != null && doc.exists() && doc.renameTo(newFileName)) {
+                    return@withContext item.copy(
+                        title = cleanTitle,
+                        fileUri = doc.uri.toString()
+                    )
+                }
             } catch (_: Exception) {}
         }
-        editor.apply()
 
-        deleted
+        null
     }
 }

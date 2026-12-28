@@ -21,7 +21,9 @@ import com.example.data.model.MediaType
 import com.example.data.repository.DeleteMediaResult
 import com.example.data.repository.ExternalFolderPlaylistResolver
 import com.example.data.repository.MediaRepository
+import com.example.data.repository.RenameMediaResult
 import com.example.data.repository.SmartMediaScanner
+import com.example.data.vault.HiddenVaultManager
 import com.example.player.AutoStopReason
 import com.example.player.MoviLishPlayerView
 import com.example.player.ScheduledStopManager
@@ -35,6 +37,8 @@ import com.example.ui.ViewMode
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.MoviLishTheme
+import com.example.util.MediaSorter
+import com.example.util.VideoSortOrder
 import java.io.File
 import java.util.Calendar
 import kotlinx.coroutines.flow.first
@@ -70,6 +74,7 @@ class AdvancedPlayerSleepDeleteTest {
         context = ApplicationProvider.getApplicationContext()
         tempRoot = File(context.cacheDir, "adv_test_${System.nanoTime()}").apply { mkdirs() }
         context.getSharedPreferences("movilish_deleted_media", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("movilish_renamed_titles", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("movilish_player_settings", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("movilish_scheduled_stop", Context.MODE_PRIVATE).edit().clear().commit()
     }
@@ -580,6 +585,175 @@ class AdvancedPlayerSleepDeleteTest {
             result.playlist.map { File(Uri.parse(it.fileUri).path!!).name }
         )
         assertTrue(ep1.exists() && ep10.exists())
+    }
+
+    // ==================== G. Sorting, Hidden-Folder Delete & Physical Rename ====================
+
+    @Test
+    fun g1_mediaSorterSortsByNameSizeDateAndDuration() {
+        val dir = File(tempRoot, "SortDir").apply { mkdirs() }
+        val smallOld = makeMedia("s1", "Episode 10", File(dir, "ep10.mp4")).copy(
+            fileSizeFormatted = "850 KB",
+            dateAdded = 1_000L,
+            durationMs = 120_000L
+        )
+        val mediumMid = makeMedia("s2", "Episode 2", File(dir, "ep2.mp4")).copy(
+            fileSizeFormatted = "45 MB",
+            dateAdded = 3_000L,
+            durationMs = 300_000L
+        )
+        val hugeNew = makeMedia("s3", "Episode 1", File(dir, "ep1.mp4")).copy(
+            fileSizeFormatted = "1.5 GB",
+            dateAdded = 5_000L,
+            durationMs = 60_000L
+        )
+        val tinyOldest = makeMedia("s4", "Trailer", File(dir, "trailer.mp4")).copy(
+            fileSizeFormatted = "512 B",
+            dateAdded = 500L,
+            durationMs = 15_000L
+        )
+        val items = listOf(smallOld, mediumMid, hugeNew, tinyOldest)
+
+        assertEquals(
+            listOf("s3", "s2", "s1", "s4"),
+            MediaSorter.sort(items, VideoSortOrder.NAME_ASC).map { it.id }
+        )
+        assertEquals(
+            listOf("s4", "s1", "s2", "s3"),
+            MediaSorter.sort(items, VideoSortOrder.NAME_DESC).map { it.id }
+        )
+        assertEquals(
+            listOf("s3", "s2", "s1", "s4"),
+            MediaSorter.sort(items, VideoSortOrder.SIZE_DESC).map { it.id }
+        )
+        assertEquals(
+            listOf("s4", "s1", "s2", "s3"),
+            MediaSorter.sort(items, VideoSortOrder.SIZE_ASC).map { it.id }
+        )
+        assertEquals(
+            listOf("s3", "s2", "s1", "s4"),
+            MediaSorter.sort(items, VideoSortOrder.DATE_DESC).map { it.id }
+        )
+        assertEquals(
+            listOf("s4", "s1", "s2", "s3"),
+            MediaSorter.sort(items, VideoSortOrder.DATE_ASC).map { it.id }
+        )
+        assertEquals(
+            listOf("s2", "s1", "s3", "s4"),
+            MediaSorter.sort(items, VideoSortOrder.DURATION_DESC).map { it.id }
+        )
+    }
+
+    @Test
+    fun g2_deletePhysicalFileInsideDotHiddenFolderRemovesFile() = runBlocking {
+        val db = MoviLishDatabase.getInstance(context)
+        val repo = MediaRepository(db)
+        val hiddenDir = File(tempRoot, ".folder").apply { mkdirs() }
+
+        val targetRepoFile = File(hiddenDir, "SecretA.mkv").apply { writeBytes(ByteArray(64) { 1 }) }
+        val targetVaultFile = File(hiddenDir, "SecretB.mp4").apply { writeBytes(ByteArray(64) { 2 }) }
+        val siblingKeep = File(hiddenDir, "KeepMe.mkv").apply { writeBytes(ByteArray(64) { 3 }) }
+
+        // 1. Delete via MediaRepository (external playback flow)
+        val extItem = makeMedia("ext_hidden_a", "SecretA", targetRepoFile, folderName = ".folder", format = "MKV")
+        val repoResult = repo.deleteMediaItems(listOf(extItem), context)
+        assertTrue(repoResult is DeleteMediaResult.Success)
+        assertEquals(1, (repoResult as DeleteMediaResult.Success).deletedCount)
+        assertFalse("Physical file in .folder must be deleted", targetRepoFile.exists())
+        assertTrue(siblingKeep.exists())
+
+        // 2. Delete via HiddenVaultManager
+        val vaultItem = makeMedia("vault_hidden_b", "SecretB", targetVaultFile, folderName = ".folder", format = "MP4")
+        val vaultDeleted = HiddenVaultManager.deleteHiddenVideo(context, vaultItem)
+        assertTrue(vaultDeleted)
+        assertFalse("Vault physical file in .folder must be deleted", targetVaultFile.exists())
+        assertTrue(siblingKeep.exists())
+    }
+
+    @Test
+    fun g3_renamePhysicalFileInsideAndOutsideDotFolderPreservesExtAndNeverLeaksHiddenToRoom() = runBlocking {
+        val db = MoviLishDatabase.getInstance(context)
+        val repo = MediaRepository(db)
+        val hiddenDir = File(tempRoot, ".hidden_clips").apply { mkdirs() }
+        val regularDir = File(tempRoot, "Movies").apply { mkdirs() }
+
+        // Clear any leftover test items in DB table for clean check
+        db.mediaDao().deleteMediaByIds(listOf("ext_hid_1", "vault_1", "lib_reg_1"))
+
+        // 1. Rename external file inside .hidden_clips via MediaRepository -> physical renamed, NOT added to Room
+        val hiddenFile = File(hiddenDir, "OldHidden.mkv").apply { writeBytes(ByteArray(48) { 7 }) }
+        val hiddenItem = makeMedia("ext_hid_1", "OldHidden", hiddenFile, folderName = ".hidden_clips", format = "MKV")
+        val hiddenRename = repo.renameMedia(hiddenItem, "NewHiddenName", context)
+        assertTrue("Expected Success but got $hiddenRename", hiddenRename is RenameMediaResult.Success)
+        val expectedHiddenFile = File(hiddenDir, "NewHiddenName.mkv")
+        assertFalse("Old hidden file should no longer exist", hiddenFile.exists())
+        assertTrue("New hidden file with preserved .mkv ext should exist", expectedHiddenFile.exists())
+        val updatedHidden = (hiddenRename as RenameMediaResult.Success).updatedItem
+        assertEquals("NewHiddenName", updatedHidden.title)
+        assertEquals(Uri.fromFile(expectedHiddenFile).toString(), updatedHidden.fileUri)
+        assertTrue(
+            "Hidden/external item must NOT leak into main Room media_items table",
+            db.mediaDao().getAllMediaItems().first().none { it.id == hiddenItem.id || it.title == "NewHiddenName" }
+        )
+
+        // 2. Rename file inside hidden folder via HiddenVaultManager
+        val vaultFile = File(hiddenDir, "VaultOld.mp4").apply { writeBytes(ByteArray(48) { 8 }) }
+        val vaultItem = makeMedia("vault_1", "VaultOld", vaultFile, folderName = ".hidden_clips", format = "MP4")
+        val vaultRenamed = HiddenVaultManager.renameHiddenVideo(context, vaultItem, "VaultRenamed")
+        assertNotNull(vaultRenamed)
+        val expectedVaultFile = File(hiddenDir, "VaultRenamed.mp4")
+        assertFalse(vaultFile.exists())
+        assertTrue(expectedVaultFile.exists())
+        assertEquals("VaultRenamed", vaultRenamed!!.title)
+
+        // 3. Rename regular file outside dot folder -> physical renamed AND saved to Room
+        val regularFile = File(regularDir, "RegularOld.mp4").apply { writeBytes(ByteArray(48) { 9 }) }
+        val regularItem = makeMedia("lib_reg_1", "RegularOld", regularFile, folderName = "Movies", format = "MP4")
+        val regularRename = repo.renameMedia(regularItem, "RegularNew", context)
+        assertTrue(regularRename is RenameMediaResult.Success)
+        val expectedRegularFile = File(regularDir, "RegularNew.mp4")
+        assertFalse(regularFile.exists())
+        assertTrue(expectedRegularFile.exists())
+        assertTrue(
+            "Regular library rename should persist in Room",
+            db.mediaDao().getAllMediaItems().first().any { it.id == "lib_reg_1" && it.title == "RegularNew" }
+        )
+    }
+
+    @Test
+    fun g4_renameReturnsErrorInsteadOfFakeSuccessWhenFileUnwritableOrInvalid() = runBlocking {
+        val db = MoviLishDatabase.getInstance(context)
+        val repo = MediaRepository(db)
+        val hiddenDir = File(tempRoot, ".folder").apply { mkdirs() }
+        val existingFile = File(hiddenDir, "Good.mp4").apply { writeBytes(ByteArray(32) { 1 }) }
+
+        // Invalid filename chars
+        val validItem = makeMedia("ext_bad_name", "Good", existingFile, folderName = ".folder", format = "MP4")
+        val invalidResult = repo.renameMedia(validItem, "Bad/Name*File", context)
+        assertTrue(invalidResult is RenameMediaResult.Error)
+        assertTrue(existingFile.exists())
+
+        // Blank name
+        val blankResult = repo.renameMedia(validItem, "   ", context)
+        assertTrue(blankResult is RenameMediaResult.Error)
+
+        // Opaque non-MediaStore Explorer URI with no writable SAF tree -> must return Error, never fake Success
+        val opaqueUri = Uri.parse("content://com.mi.android.globalFileexplorer.myprovider/external_files/.folder/Opaque.mkv")
+        val opaqueItem = MediaItemEntity(
+            id = "ext_opaque_rename",
+            title = "Opaque",
+            mediaType = MediaType.MOVIE,
+            fileUri = opaqueUri.toString(),
+            format = "MKV",
+            durationMs = 0L,
+            mediaSource = MediaSource.LOCAL,
+            isOfflineAvailable = true,
+            folderName = ".folder",
+            folderPath = null
+        )
+        val opaqueResult = repo.renameMedia(opaqueItem, "ShouldFailHonest", context)
+        assertTrue("Expected Error when physical file cannot be renamed, got $opaqueResult", opaqueResult is RenameMediaResult.Error)
+        assertNull(HiddenVaultManager.renameHiddenVideo(context, opaqueItem, "ShouldFailHonest"))
     }
 }
 

@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
@@ -52,6 +53,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -100,14 +103,10 @@ import com.example.ui.theme.CinemaDanger
 import com.example.ui.theme.DeepBlack
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.PureWhite
+import com.example.util.MediaSorter
 import com.example.util.NaturalOrderComparator
+import com.example.util.VideoSortOrder
 import com.example.util.VideoThumbnailView
-
-enum class VideoSortOrder(val label: String) {
-    LATEST("Terbaru"),
-    NAME("Nama A-Z"),
-    DURATION("Durasi")
-}
 
 @Composable
 fun HomeScreen(
@@ -139,6 +138,8 @@ fun HomeScreen(
     onTriggerVault: () -> Unit = {},
     deleteFailureReport: List<Pair<String, String>>? = null,
     onDismissDeleteFailureReport: () -> Unit = {},
+    sortOrder: VideoSortOrder = VideoSortOrder.NAME_ASC,
+    onSortOrderChange: (VideoSortOrder) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var isMultiSelectMode by remember { mutableStateOf(false) }
@@ -148,6 +149,7 @@ fun HomeScreen(
     var itemToRename by remember { mutableStateOf<MediaItemEntity?>(null) }
     var renameInputText by remember { mutableStateOf("") }
     var itemToInspectDetail by remember { mutableStateOf<MediaItemEntity?>(null) }
+    var showSortMenu by remember { mutableStateOf(false) }
 
     // Keep bulk selection strictly scoped to the currently open folder/list
     LaunchedEffect(selectedFolder) {
@@ -164,8 +166,6 @@ fun HomeScreen(
             onSelectFolder(null)
         }
     }
-
-    var sortOrder by remember { mutableStateOf(VideoSortOrder.NAME) }
 
     // Folders grouping according to physical directories where videos reside
     val folderGroups = remember(mediaList) {
@@ -212,11 +212,7 @@ fun HomeScreen(
                     }
                     matchesType && matchesQuery
                 }
-            when (sortOrder) {
-                VideoSortOrder.NAME -> list.sortedWith(NaturalOrderComparator::compareMedia)
-                VideoSortOrder.LATEST -> list.sortedByDescending { it.dateAdded }
-                VideoSortOrder.DURATION -> list.sortedByDescending { it.durationMs }
-            }
+            MediaSorter.sort(list, sortOrder)
         }
     }
 
@@ -234,11 +230,7 @@ fun HomeScreen(
             }
             matchesType && matchesQuery
         }
-        when (sortOrder) {
-            VideoSortOrder.NAME -> list.sortedWith(NaturalOrderComparator::compareMedia)
-            VideoSortOrder.LATEST -> list.sortedByDescending { it.dateAdded }
-            VideoSortOrder.DURATION -> list.sortedByDescending { it.durationMs }
-        }
+        MediaSorter.sort(list, sortOrder)
     }
 
     // In-progress videos for "Continue Watching"
@@ -810,36 +802,72 @@ fun HomeScreen(
                     modifier = Modifier.testTag("filter_folder_tv")
                 )
 
-                FilterChip(
-                    selected = true,
-                    onClick = {
-                        sortOrder = when (sortOrder) {
-                            VideoSortOrder.LATEST -> VideoSortOrder.NAME
-                            VideoSortOrder.NAME -> VideoSortOrder.DURATION
-                            VideoSortOrder.DURATION -> VideoSortOrder.LATEST
-                        }
-                    },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.Sort,
-                            contentDescription = "Urutkan",
-                            tint = BrightBlue,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    },
-                    label = { Text(sortOrder.label, fontSize = 11.sp, color = BrightBlue, fontWeight = FontWeight.SemiBold) },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = ElectricBlue.copy(alpha = 0.14f),
-                        selectedLabelColor = BrightBlue
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
+                Box {
+                    FilterChip(
                         selected = true,
-                        selectedBorderColor = ElectricBlue.copy(alpha = 0.4f)
-                    ),
-                    modifier = Modifier.testTag("btn_sort_order_folder")
-                )
+                        onClick = { showSortMenu = true },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Sort,
+                                contentDescription = "Urutkan",
+                                tint = BrightBlue,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = sortOrder.label,
+                                fontSize = 11.sp,
+                                color = BrightBlue,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = ElectricBlue.copy(alpha = 0.14f),
+                            selectedLabelColor = BrightBlue
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = true,
+                            selectedBorderColor = ElectricBlue.copy(alpha = 0.4f)
+                        ),
+                        modifier = Modifier.testTag("btn_sort_order_folder")
+                    )
+
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false },
+                        modifier = Modifier.background(cs.surface)
+                    ) {
+                        VideoSortOrder.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = option.label,
+                                        color = if (option == sortOrder) BrightBlue else cs.onSurface,
+                                        fontWeight = if (option == sortOrder) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                leadingIcon = {
+                                    if (option == sortOrder) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = BrightBlue,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showSortMenu = false
+                                    onSortOrderChange(option)
+                                },
+                                modifier = Modifier.testTag("sort_opt_${option.name}")
+                            )
+                        }
+                    }
+                }
             }
         }
 

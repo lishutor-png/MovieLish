@@ -10,7 +10,9 @@ import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
 import com.example.data.local.entity.MediaItemEntity
 import com.example.data.model.MediaSource
+import com.example.util.MediaSorter
 import com.example.util.NaturalOrderComparator
+import com.example.util.VideoSortOrder
 import java.io.File
 import java.io.FileInputStream
 import java.util.Locale
@@ -56,11 +58,16 @@ object ExternalFolderPlaylistResolver {
 
     fun savePersistedFolderTree(context: Context, treeUri: Uri) {
         try {
-            context.contentResolver.takePersistableUriPermission(
-                treeUri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        } catch (_: Exception) {}
+            val rwFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            context.contentResolver.takePersistableUriPermission(treeUri, rwFlags)
+        } catch (_: Exception) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {}
+        }
 
         val prefs = context.getSharedPreferences(PREF_EXTERNAL_TREES, Context.MODE_PRIVATE)
         val existing = prefs.getStringSet(KEY_SAVED_TREE_URIS, emptySet())?.toMutableSet() ?: mutableSetOf()
@@ -158,13 +165,175 @@ object ExternalFolderPlaylistResolver {
         return null
     }
 
+    /**
+     * Resolves a physical filesystem path (without requiring FileInputStream readability)
+     * from file://, absolute paths, externalstorage.documents, third-party FileProvider URIs,
+     * or MediaStore DATA. Used by delete and rename operations on regular & dot-prefixed folders.
+     */
+    fun resolvePhysicalPathForUri(context: Context, uri: Uri): String? {
+        return try {
+            val scheme = uri.scheme?.lowercase(Locale.ROOT)
+            val extRoot = Environment.getExternalStorageDirectory()
+            val storageBase = File("/storage")
+
+            if (scheme == ContentResolver.SCHEME_FILE) {
+                val p = uri.path ?: return null
+                return File(p).absolutePath
+            }
+            if (scheme.isNullOrBlank() && uri.toString().startsWith("/")) {
+                return File(uri.toString()).absolutePath
+            }
+
+            if (uri.authority == EXTERNAL_STORAGE_AUTHORITY) {
+                val docId = if (DocumentsContract.isDocumentUri(context, uri)) {
+                    DocumentsContract.getDocumentId(uri)
+                } else {
+                    val decoded = Uri.decode(uri.toString())
+                    val docIdx = decoded.indexOf("/document/")
+                    if (docIdx != -1) decoded.substring(docIdx + "/document/".length) else null
+                }
+                if (!docId.isNullOrBlank()) {
+                    val colon = docId.indexOf(':')
+                    if (colon != -1) {
+                        val volume = docId.substring(0, colon)
+                        val rel = docId.substring(colon + 1).trimStart('/')
+                        if (isSafeRelativePath(rel)) {
+                            val base = if (volume.equals("primary", ignoreCase = true)) {
+                                extRoot
+                            } else {
+                                File("/storage/$volume")
+                            }
+                            val f = if (rel.isBlank()) base else File(base, rel)
+                            if (isWithinStorageRoot(f, base)) return f.absolutePath
+                        }
+                    }
+                }
+            }
+
+            // Third-party FileProvider content:// paths
+            if (scheme == ContentResolver.SCHEME_CONTENT && uri.authority != MediaStore.AUTHORITY) {
+                val rel = extractRelativeFilePath(context, uri)
+                if (!rel.isNullOrBlank() && isSafeRelativePath(rel)) {
+                    val candidate = File(extRoot, rel)
+                    if (isWithinStorageRoot(candidate, extRoot) && candidate.exists()) {
+                        return candidate.absolutePath
+                    }
+                }
+                val decodedPath = Uri.decode(uri.path ?: "").replace('\\', '/')
+                val storageIdx = decodedPath.indexOf("/storage/")
+                if (storageIdx != -1) {
+                    val candidate = File(decodedPath.substring(storageIdx))
+                    if (isWithinStorageRoot(candidate, storageBase) && candidate.exists()) {
+                        return candidate.absolutePath
+                    }
+                }
+            }
+
+            // MediaStore DATA fallback
+            if (scheme == ContentResolver.SCHEME_CONTENT) {
+                try {
+                    context.contentResolver.query(
+                        uri,
+                        arrayOf(MediaStore.Video.Media.DATA),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val idx = cursor.getColumnIndex(MediaStore.Video.Media.DATA)
+                            if (idx != -1) {
+                                val path = cursor.getString(idx)
+                                if (!path.isNullOrBlank()) return path
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Finds a matching DocumentFile URI inside any persisted SAF tree (from Akses Folder or Hidden Vault)
+     * so delete/rename can execute via SAF even when the video was opened from a read-only Explorer URI.
+     */
+    fun resolveDocumentUriFromSavedTrees(context: Context, item: MediaItemEntity): Uri? {
+        val uri = try {
+            Uri.parse(item.fileUri)
+        } catch (_: Exception) {
+            return null
+        }
+        val displayName = buildCandidateDisplayName(item, uri)
+        val expectedBytes = MediaSorter.parseSizeToBytes(item.fileSizeFormatted)
+        val relPath = extractRelativeFilePath(context, uri)
+            ?: item.folderPath?.let { fp ->
+                val extRoot = Environment.getExternalStorageDirectory().absolutePath.replace('\\', '/').trimEnd('/')
+                stripStorageRootPrefix("${fp.replace('\\', '/').trimEnd('/')}/$displayName", extRoot)
+            }
+
+        val savedTrees = getSavedFolderTrees(context)
+        for (treeUri in savedTrees) {
+            val docTree = try {
+                DocumentFile.fromTreeUri(context, treeUri)
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            if (!docTree.exists()) continue
+
+            if (!relPath.isNullOrBlank()) {
+                val exact = findDocumentByRelativePath(context, treeUri, docTree, relPath)
+                if (exact != null && exact.exists() && exact.isFile) {
+                    return exact.uri
+                }
+            }
+
+            val matchedFolder = findMatchingFolderInTree(
+                context = context,
+                treeUri = treeUri,
+                rootDoc = docTree,
+                openedUri = uri,
+                openedDisplayName = displayName,
+                openedSizeBytes = expectedBytes
+            ) ?: continue
+            val matchedFile = try {
+                matchedFolder.listFiles().firstOrNull { doc ->
+                    doc.isFile && (
+                        doc.uri == uri ||
+                            doc.name.equals(displayName, ignoreCase = true) ||
+                            doc.name?.substringBeforeLast('.').equals(item.title, ignoreCase = true)
+                        )
+                }
+            } catch (_: Exception) {
+                null
+            }
+            if (matchedFile != null && matchedFile.exists()) {
+                return matchedFile.uri
+            }
+        }
+        return null
+    }
+
+    private fun buildCandidateDisplayName(item: MediaItemEntity, uri: Uri): String {
+        val fromUri = extractFileName(uri.toString())
+        if (fromUri.contains('.') && !fromUri.startsWith("content:")) return fromUri
+        val ext = item.format.lowercase(Locale.ROOT).removePrefix(".").takeIf { it.isNotBlank() && it.length <= 5 }
+        return if (ext != null && !item.title.endsWith(".$ext", ignoreCase = true)) {
+            "${item.title}.$ext"
+        } else {
+            item.title.ifBlank { fromUri }
+        }
+    }
+
     fun buildPlaylistFromSafTree(
         context: Context,
         treeUri: Uri,
         openedMedia: MediaItemEntity,
         openedDisplayName: String,
         openedSizeBytes: Long,
-        openedUri: Uri? = null
+        openedUri: Uri? = null,
+        sortOrder: VideoSortOrder = VideoSortOrder.NAME_ASC
     ): ExternalFolderPlaylistResult {
         val effectiveOpenedUri = openedUri ?: try {
             Uri.parse(openedMedia.fileUri)
@@ -206,7 +375,8 @@ object ExternalFolderPlaylistResolver {
                 needsFolderPermission = !foundActiveInTree && scan.items.size <= 1,
                 initialFolderUriHint = treeUri,
                 folderDisplayName = targetFolder.name ?: openedMedia.folderName,
-                matchedInGrantedTree = foundActiveInTree
+                matchedInGrantedTree = foundActiveInTree,
+                sortOrder = sortOrder
             )
         }
 
@@ -228,7 +398,8 @@ object ExternalFolderPlaylistResolver {
                     needsFolderPermission = false,
                     initialFolderUriHint = treeUri,
                     folderDisplayName = matchedPhysicalDir.name,
-                    matchedInGrantedTree = true
+                    matchedInGrantedTree = true,
+                    sortOrder = sortOrder
                 )
             }
         }
@@ -241,7 +412,8 @@ object ExternalFolderPlaylistResolver {
             needsFolderPermission = true,
             initialFolderUriHint = treeUri,
             folderDisplayName = openedMedia.folderName,
-            matchedInGrantedTree = false
+            matchedInGrantedTree = false,
+            sortOrder = sortOrder
         )
     }
 
@@ -251,7 +423,8 @@ object ExternalFolderPlaylistResolver {
         openedMedia: MediaItemEntity,
         openedDisplayName: String,
         openedSizeBytes: Long,
-        cachedLibraryMedia: List<MediaItemEntity> = emptyList()
+        cachedLibraryMedia: List<MediaItemEntity> = emptyList(),
+        sortOrder: VideoSortOrder = VideoSortOrder.NAME_ASC
     ): ExternalFolderPlaylistResult {
         val scheme = openedUri.scheme?.lowercase(Locale.ROOT)
         val folderHintUri = buildInitialFolderUriHint(context, openedUri)
@@ -301,7 +474,8 @@ object ExternalFolderPlaylistResolver {
                             needsFolderPermission = false,
                             initialFolderUriHint = treeUri,
                             folderDisplayName = matchedFolder.name,
-                            matchedInGrantedTree = true
+                            matchedInGrantedTree = true,
+                            sortOrder = sortOrder
                         )
                     }
                 }
@@ -330,7 +504,8 @@ object ExternalFolderPlaylistResolver {
                         openedSizeBytes = openedSizeBytes,
                         needsFolderPermission = false,
                         initialFolderUriHint = folderHintUri,
-                        folderDisplayName = parentDir.name
+                        folderDisplayName = parentDir.name,
+                        sortOrder = sortOrder
                     )
                 }
             }
@@ -361,7 +536,8 @@ object ExternalFolderPlaylistResolver {
                         openedSizeBytes = openedSizeBytes,
                         needsFolderPermission = false,
                         initialFolderUriHint = folderHintUri,
-                        folderDisplayName = parentDir.name
+                        folderDisplayName = parentDir.name,
+                        sortOrder = sortOrder
                     )
                 }
             }
@@ -391,7 +567,8 @@ object ExternalFolderPlaylistResolver {
                             openedSizeBytes = openedSizeBytes,
                             needsFolderPermission = false,
                             initialFolderUriHint = treeUri,
-                            folderDisplayName = matchedPhysicalDir.name
+                            folderDisplayName = matchedPhysicalDir.name,
+                            sortOrder = sortOrder
                         )
                     }
                 }
@@ -416,7 +593,8 @@ object ExternalFolderPlaylistResolver {
                     openedSizeBytes = openedSizeBytes,
                     needsFolderPermission = false,
                     initialFolderUriHint = folderHintUri,
-                    folderDisplayName = mediaStoreSiblings.firstOrNull()?.folderName
+                    folderDisplayName = mediaStoreSiblings.firstOrNull()?.folderName,
+                    sortOrder = sortOrder
                 )
             }
         }
@@ -442,7 +620,8 @@ object ExternalFolderPlaylistResolver {
                     openedSizeBytes = openedSizeBytes,
                     needsFolderPermission = false,
                     initialFolderUriHint = folderHintUri,
-                    folderDisplayName = matchingCached.folderName
+                    folderDisplayName = matchingCached.folderName,
+                    sortOrder = sortOrder
                 )
             }
         }
@@ -459,7 +638,8 @@ object ExternalFolderPlaylistResolver {
             openedSizeBytes = openedSizeBytes,
             needsFolderPermission = needsPerm,
             initialFolderUriHint = folderHintUri,
-            folderDisplayName = extractedParentHint?.substringAfterLast('/') ?: baseOpenedMedia.folderName
+            folderDisplayName = extractedParentHint?.substringAfterLast('/') ?: baseOpenedMedia.folderName,
+            sortOrder = sortOrder
         )
     }
 
@@ -478,7 +658,8 @@ object ExternalFolderPlaylistResolver {
         needsFolderPermission: Boolean,
         initialFolderUriHint: Uri?,
         folderDisplayName: String?,
-        matchedInGrantedTree: Boolean = false
+        matchedInGrantedTree: Boolean = false,
+        sortOrder: VideoSortOrder = VideoSortOrder.NAME_ASC
     ): ExternalFolderPlaylistResult {
         val openedLogicalName = openedDisplayName.ifBlank { extractFileName(openedMedia.fileUri) }
         val deduped = mutableListOf<MediaItemEntity>()
@@ -512,10 +693,8 @@ object ExternalFolderPlaylistResolver {
             deduped.add(openedMedia)
         }
 
-        val sorted = deduped.sortedWith { a, b ->
-            val keyA = itemDisplayNameForSorting(a, openedMedia, openedLogicalName)
-            val keyB = itemDisplayNameForSorting(b, openedMedia, openedLogicalName)
-            NaturalOrderComparator.compare(keyA, keyB)
+        val sorted = MediaSorter.sort(deduped, sortOrder) { item ->
+            itemDisplayNameForSorting(item, openedMedia, openedLogicalName)
         }
         val activeIdx = sorted.indexOfFirst {
             it.id == openedMedia.id || it.fileUri == openedMedia.fileUri

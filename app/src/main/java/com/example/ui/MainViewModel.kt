@@ -26,7 +26,9 @@ import com.example.player.ScheduledStopManager
 import com.example.player.ScheduledStopState
 import com.example.player.SleepTimerOption
 import com.example.player.SleepTimerState
+import com.example.util.MediaSorter
 import com.example.util.NaturalOrderComparator
+import com.example.util.VideoSortOrder
 import com.example.util.VideoThumbnailHelper
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -131,6 +133,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val screenSleepWhenPaused = _screenSleepWhenPaused.asStateFlow()
 
+    private val _sortOrder = MutableStateFlow(
+        VideoSortOrder.fromStored(
+            getApplication<Application>()
+                .getSharedPreferences("movilish_player_settings", android.content.Context.MODE_PRIVATE)
+                .getString(KEY_SORT_ORDER, VideoSortOrder.NAME_ASC.name)
+        )
+    )
+    val sortOrder = _sortOrder.asStateFlow()
+
     // Shared Sleep Timer State (accessible from both Player & Settings)
     private val _sleepTimerState = MutableStateFlow(SleepTimerState())
     val sleepTimerState = _sleepTimerState.asStateFlow()
@@ -155,6 +166,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         const val EXTRA_EXTERNAL_INTENT_HANDLED = "com.example.movilish.EXTRA_EXTERNAL_INTENT_HANDLED"
         const val KEY_SCREEN_SLEEP_WHEN_PAUSED = "screen_sleep_when_paused"
+        const val KEY_SORT_ORDER = "video_sort_order"
         const val WARNING_THRESHOLD_SECONDS = 300L
         const val SHORT_TIMER_WARNING_SECONDS = 60L
     }
@@ -429,6 +441,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _viewMode.value = mode
     }
 
+    fun setSortOrder(order: VideoSortOrder) {
+        _sortOrder.value = order
+        playerPrefs.edit().putString(KEY_SORT_ORDER, order.name).apply()
+        if (_externalFolderPlaylist.value.isNotEmpty()) {
+            _externalFolderPlaylist.value = MediaSorter.sort(_externalFolderPlaylist.value, order)
+        }
+        if (_vaultVideos.value.isNotEmpty()) {
+            _vaultVideos.value = MediaSorter.sort(_vaultVideos.value, order)
+        }
+    }
+
     private fun findLocalFolderSubtitles(media: MediaItemEntity): List<SubtitleTrack> {
         val tracks = mutableListOf<SubtitleTrack>()
         try {
@@ -543,7 +566,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             openedMedia = result.media,
                             openedDisplayName = result.displayName,
                             openedSizeBytes = result.sizeBytes,
-                            cachedLibraryMedia = allMedia.value
+                            cachedLibraryMedia = allMedia.value,
+                            sortOrder = _sortOrder.value
                         )
                     }
                     val activeItem = folderResult.playlist.getOrNull(folderResult.activeIndex) ?: result.media
@@ -589,7 +613,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     openedMedia = activeMedia,
                     openedDisplayName = lastExternalDisplayName,
                     openedSizeBytes = lastExternalSizeBytes,
-                    openedUri = originalOpenedUri
+                    openedUri = originalOpenedUri,
+                    sortOrder = _sortOrder.value
                 )
             }
             val updatedActive = playlistResult.playlist.getOrNull(playlistResult.activeIndex)
@@ -752,6 +777,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     advanceOrCloseAfterPlayerDelete(media.id, nextMedia)
                 }
                 is DeleteMediaResult.Error -> {
+                    if (_isExternalSession.value) {
+                        _externalFolderAccessNeeded.value = true
+                    }
                     _scanMessage.value = "Gagal menghapus '${media.title}': ${result.message}"
                 }
             }
@@ -887,12 +915,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun renameHiddenVideo(item: MediaItemEntity, newTitle: String) {
+        viewModelScope.launch {
+            val updated = HiddenVaultManager.renameHiddenVideo(getApplication(), item, newTitle)
+            if (updated != null) {
+                VideoThumbnailHelper.clearCache()
+                _vaultVideos.value = MediaSorter.sort(
+                    _vaultVideos.value.map { if (it.id == item.id) updated else it },
+                    _sortOrder.value
+                )
+                if (_activePlayingMedia.value?.id == item.id) {
+                    _activePlayingMedia.value = updated
+                }
+                _scanMessage.value = "Nama berkas fisik diubah menjadi '${updated.title}'"
+            } else {
+                _scanMessage.value = "Gagal mengganti nama berkas fisik '${item.title}'. Periksa izin tulis folder atau nama duplikat."
+            }
+        }
+    }
+
     fun renameMedia(item: MediaItemEntity, newTitle: String) {
+        if (_isPrivateSession.value || item.id.startsWith("vault_")) {
+            renameHiddenVideo(item, newTitle)
+            return
+        }
         viewModelScope.launch {
             when (val result = repository.renameMedia(item, newTitle, getApplication())) {
                 is RenameMediaResult.Success -> {
+                    val updated = result.updatedItem
                     VideoThumbnailHelper.clearCache()
-                    _scanMessage.value = "Nama video dan berkas fisik berhasil diubah menjadi '${result.updatedItem.title}'"
+                    if (_externalFolderPlaylist.value.any { it.id == item.id || it.fileUri == item.fileUri }) {
+                        _externalFolderPlaylist.value = MediaSorter.sort(
+                            _externalFolderPlaylist.value.map {
+                                if (it.id == item.id || it.fileUri == item.fileUri) updated else it
+                            },
+                            _sortOrder.value
+                        )
+                    }
+                    val active = _activePlayingMedia.value
+                    if (active != null && (active.id == item.id || active.fileUri == item.fileUri)) {
+                        _activePlayingMedia.value = updated
+                    }
+                    _scanMessage.value = "Nama video dan berkas fisik berhasil diubah menjadi '${updated.title}'"
                 }
                 is RenameMediaResult.RequiresConsent -> {
                     pendingRenameItem = result.item
@@ -900,6 +964,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _renamePendingIntent.emit(IntentSenderRequest.Builder(result.intentSender).build())
                 }
                 is RenameMediaResult.Error -> {
+                    if (_isExternalSession.value) {
+                        _externalFolderAccessNeeded.value = true
+                    }
                     _scanMessage.value = result.message
                 }
             }

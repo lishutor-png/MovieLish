@@ -80,7 +80,7 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TvSeriesDetailScreen
 import com.example.ui.theme.MoviLishTheme
 import com.example.util.BiometricAuthHelper
-import com.example.util.NaturalOrderComparator
+import com.example.util.MediaSorter
 
 class MainActivity : FragmentActivity() {
 
@@ -194,6 +194,7 @@ fun MoviLishApp(
     val scheduledStopState by viewModel.scheduledStopState.collectAsStateWithLifecycle()
     val scheduledStopRemainingSeconds by viewModel.scheduledStopRemainingSeconds.collectAsStateWithLifecycle()
     val deleteFailureReport by viewModel.deleteFailureReport.collectAsStateWithLifecycle()
+    val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
 
     var showBrandSplash by remember {
         mutableStateOf(!launchedWithExternalIntent && !isExternalSession && activePlayingMedia == null)
@@ -370,7 +371,8 @@ fun MoviLishApp(
             currentPlaying.id,
             currentPlaying.fileUri,
             isPrivateSession,
-            isExternalSession
+            isExternalSession,
+            sortOrder
         ) {
             if (isExternalSession) {
                 externalFolderPlaylist.ifEmpty { listOf(currentPlaying) }
@@ -387,7 +389,7 @@ fun MoviLishApp(
                     }
                     if (filtered.isNotEmpty()) filtered else listOf(currentPlaying)
                 }
-                rawList.sortedWith(NaturalOrderComparator::compareMedia)
+                MediaSorter.sort(rawList, sortOrder)
             }
         }
 
@@ -436,6 +438,13 @@ fun MoviLishApp(
                 autoStopEvents = viewModel.autoStopEvent,
                 onDeleteCurrentVideo = { target, playlist ->
                     viewModel.deleteCurrentPlayingVideo(target, playlist)
+                },
+                onRenameCurrentVideo = { target, newName ->
+                    viewModel.renameMedia(target, newName)
+                },
+                playlistSortOrder = sortOrder,
+                onChangePlaylistSortOrder = { order ->
+                    viewModel.setSortOrder(order)
                 }
             )
         }
@@ -469,6 +478,13 @@ fun MoviLishApp(
                 },
                 onDeleteVideo = { video ->
                     viewModel.deleteHiddenVideo(video)
+                },
+                onRenameVideo = { video, newName ->
+                    viewModel.renameHiddenVideo(video, newName)
+                },
+                sortOrder = sortOrder,
+                onSortOrderChange = { order ->
+                    viewModel.setSortOrder(order)
                 }
             )
         }
@@ -657,7 +673,9 @@ fun MoviLishApp(
                     onRemoveFromContinueWatching = { viewModel.removeFromContinueWatching(it.id) },
                     onTriggerVault = onTriggerVault,
                     deleteFailureReport = deleteFailureReport,
-                    onDismissDeleteFailureReport = { viewModel.dismissDeleteFailureReport() }
+                    onDismissDeleteFailureReport = { viewModel.dismissDeleteFailureReport() },
+                    sortOrder = sortOrder,
+                    onSortOrderChange = { viewModel.setSortOrder(it) }
                 )
 
                 1 -> CloudStorageScreen(
